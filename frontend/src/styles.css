@@ -464,22 +464,41 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   animation: arrive .38s calc(var(--row) * .055s) var(--ease) both;
 }
 .candidate-letter {
-  display: grid;
-  width: 35px;
-  height: 35px;
-  place-items: center;
+  width: 39px;
+  height: 39px;
+  padding: 5px;
+  object-fit: contain;
   border-radius: 7px;
-  background: #424f35;
-  color: #e7f4cb;
-  font-family: var(--serif);
-  font-size: 1.2rem;
+  background: #fff;
 }
-.candidate-nanum { font-family: "Nanum Myeongjo", var(--serif); font-weight: 700; }
-.candidate-noto { font-family: "Noto Serif KR", var(--serif); }
 .candidate p { font-size: .875rem; font-weight: 750; }
 .candidate div > span { color: #c2c9b8; font-size: .8125rem; }
-.candidate-score { display: grid; justify-items: end; gap: 1px; }
-.candidate-score strong { color: var(--lime); font-size: 1.125rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.candidate-source {
+  color: var(--lime);
+  font-size: .8125rem;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.glyph-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.glyph-form label { font-size: .875rem; font-weight: 750; }
+.glyph-form input {
+  min-width: 0;
+  width: 5rem;
+  padding: 6px 8px;
+  border: 1px solid #75816c;
+  border-radius: 7px;
+  background: #fff;
+  color: #22281e;
+  font: inherit;
+}
+.glyph-form button:disabled { opacity: .55; cursor: default; }
 
 .screen-reader-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

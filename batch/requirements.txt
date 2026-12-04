@@ -1,0 +1,4 @@
+pyspark>=4.1,<4.2
+Pillow>=11,<13
+freetype-py>=2.5,<3
+filelock>=3,<4
