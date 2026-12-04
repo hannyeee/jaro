@@ -7,6 +7,4 @@
 /.venv/
 
 # PyCharm
-/.idea/shelf/
-/.idea/workspace.xml
-/.idea/httpRequests/
+/.idea/

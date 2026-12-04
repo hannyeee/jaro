@@ -21,4 +21,6 @@ python crawl/collect.py collect-naver --page 2 --limit 5
 
 눈누에는 공개 검색 한 페이지와 필요한 개별 상세 페이지만 요청하며, `robots.txt`와 요청 간격을 적용합니다. 새 제작자 출처를 등록할 때는 원본 폰트의 라이선스에서 프로젝트 사용 및 공개 미리보기 조건을 확인합니다.
 
-인덱스 스트리밍을 위해 수집기는 카탈로그에 저장된 폰트의 등록 JSON을 `registrations`에 발행합니다. `python crawl/collect.py enqueue`를 실행하면 수집 목록에서 빠진 등록만 다시 발행합니다. [Spark 스트리밍 실행 방법](../batch/README.md#spark-스트리밍으로-신규-서체-추가)
+수집기는 로컬 인덱스 스트리밍이 읽을 등록 JSON을 `data/fonts/registrations`에 발행합니다. `python crawl/collect.py enqueue`를 실행하면 등록 JSON이 빠진 항목만 발행합니다. [Spark 스트리밍 실행 방법](./batch-indexing.md#spark-스트리밍으로-신규-서체-추가)
+
+VMware에서 배치로 색인할 때는 원본 폰트를 HDFS에 올리고 `sources.csv`의 상대 경로 구조를 유지합니다. [폰트와 인덱스 배포 경로](./server-deployment.md#프로젝트-코드와-폰트-배포)

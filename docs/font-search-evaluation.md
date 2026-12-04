@@ -2,7 +2,7 @@
 
 Spark가 같은 원본 TTF·OTF에서 만든 검색 인덱스를 사용합니다. 평가 입력은 Chromium에서 원본 폰트를 직접 불러와 별도로 생성합니다. 밝은 배경 PNG, 어두운 배경 PNG, 작은 JPEG로 글자 크기와 저장 형식을 바꿉니다. 이미지에는 한글 한 글자와 단순한 배경이 들어 있습니다.
 
-프로젝트 루트에서 실행합니다.
+프로젝트 루트에서 실행합니다. 기본 데이터 폴더 `data`에 원본 폰트, `fonts/sources.csv`, 초기 Parquet이 필요합니다. YARN 배치 결과를 평가하려면 해당 파일을 같은 구조로 로컬에 복사합니다. [초기 인덱스 준비](./batch-indexing.md)
 
 ```powershell
 python -m pip install -r evaluation/requirements.txt
