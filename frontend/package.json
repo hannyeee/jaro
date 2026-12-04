@@ -9,6 +9,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@tesseract.js-data/kor": "^1.0.0",
+    "tesseract.js": "^7.0.0",
+    "tesseract.js-core": "^7.0.0",
     "vue": "^3.5.0"
   },
   "devDependencies": {

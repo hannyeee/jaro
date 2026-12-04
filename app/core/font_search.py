@@ -10,7 +10,6 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 import pyarrow.parquet as parquet
-
 from app.core.connect_index import read_connect_rows
 
 from batch.glyph_features import FEATURE_SIZE, FEATURE_VERSION, normalize_mask
@@ -82,7 +81,11 @@ def preview_url(feature: list[float]) -> str:
     return "data:image/png;base64," + b64encode(buffer.getvalue()).decode("ascii")
 
 
-def read_local_rows(root: Path, glyph: str):
+def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
+    return search_font_matches(feature, glyph, root)[1]
+
+
+def read_local_rows(root, glyph):
     initial = root / "index" / "initial"
     initial_files = sorted(initial.glob("*.parquet"))
     if not initial_files:
@@ -91,17 +94,20 @@ def read_local_rows(root: Path, glyph: str):
     shards = initial_files + [
         file for path in paths[1:] for file in sorted(Path(path).glob("*.parquet"))
     ]
-    return parquet.read_table(
+    filters = [("feature_version", "=", FEATURE_VERSION)]
+    if glyph is not None:
+        filters.append(("glyph", "=", glyph))
+    rows = parquet.read_table(
         shards,
-        columns=["font_id", "feature"],
-        filters=[("glyph", "=", glyph), ("feature_version", "=", FEATURE_VERSION)],
-    ).to_pylist()
+        columns=["font_id", "glyph", "feature"],
+        filters=filters,
+    )
+    return rows.to_pylist()
 
 
-def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
+def search_font_matches(feature: list[float], glyph: str | None, root: Path = DATA_ROOT):
     with (root / "fonts" / "sources.csv").open(encoding="utf-8-sig", newline="") as file:
         sources = {row["sha256"]: row for row in csv.DictReader(file)}
-
     endpoint = os.environ.get("KINGSEJONG_SPARK_CONNECT")
     rows = (read_connect_rows(endpoint, glyph, FEATURE_VERSION, sources)
             if endpoint else read_local_rows(root, glyph))
@@ -116,13 +122,17 @@ def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
         if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
             raise ValueError("Invalid publisher URL in sources.csv")
         distance = sum((sample - indexed) ** 2 for sample, indexed in zip(feature, vector)) / len(vector)
-        ranked.append((distance, row["font_id"], source, vector))
+        ranked.append((distance, row["font_id"], row["glyph"], source, vector))
 
     if not ranked:
         raise UnindexedGlyph(glyph)
+    ranked.sort(key=lambda row: row[:3])
+    selected_glyph = glyph if glyph is not None else ranked[0][2]
     families = set()
     results = []
-    for distance, font_id, source, vector in sorted(ranked, key=lambda row: row[:2]):
+    for distance, font_id, indexed_glyph, source, vector in ranked:
+        if indexed_glyph != selected_glyph:
+            continue
         family = source["family"]
         if family in families:
             continue
@@ -133,4 +143,4 @@ def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
         ))
         if len(results) == 3:
             break
-    return results
+    return selected_glyph, results
