@@ -8,7 +8,7 @@ python crawl/collect.py discover "단풍샘물"
 python crawl/collect.py download crawl/sources.example.json
 ```
 
-다른 서체를 추가할 때는 `discover` 결과의 눈누 페이지를 열고 제작자와 공식 다운로드 페이지를 확인합니다. 예제 JSON의 항목을 복사해 서체 이름, 제작자, 공식 배포 페이지, TTF·OTF 직접 다운로드 주소, 라이선스 이름과 원문 주소를 채운 뒤 `download`에 전달합니다. 눈누에 표시된 이름과 공식 폰트 이름이 다르면 `noonnu_name`과 `family`를 각각 입력합니다. 폰트 내부 가족명을 함께 확인하려면 `expected_font_family`를 입력합니다. ZIP으로만 제공되는 서체는 제작자가 제공하는 직접 다운로드 주소를 확인하거나 별도로 수집합니다.
+다른 서체를 추가할 때는 `discover` 결과의 눈누 페이지를 열고 제작자와 공식 다운로드 페이지를 확인합니다. 예제 JSON의 항목을 복사해 서체 이름, 제작자, 공식 배포 페이지, TTF·OTF·ZIP 직접 다운로드 주소, 라이선스 이름과 원문 주소를 채운 뒤 `download`에 전달합니다. ZIP 안의 TTF·OTF는 같은 가족 아래 굵기별로 등록합니다. 눈누에 표시된 이름과 공식 폰트 이름이 다르면 `noonnu_name`과 `family`를 각각 입력합니다. 폰트 내부 가족명을 함께 확인하려면 `expected_font_family`를 입력합니다.
 
 네이버 나눔손글씨는 공식 카탈로그와 눈누 검색 결과를 대조해 수집할 수 있습니다. `--page`로 검색 결과 페이지를 바꾸고 `--limit`으로 이번 실행의 최대 신규 파일 수를 지정합니다.
 
@@ -20,5 +20,26 @@ python crawl/collect.py collect-naver --page 2 --limit 5
 기본 저장 위치는 `data/fonts`입니다. 다른 위치에 결과를 쓰려면 서브 명령 앞에 `--output <폴더>`를 넣습니다. 수집기는 폰트가 열리는지, 한글 글리프가 있는지, 기존 파일과 해시 또는 내부 가족·스타일이 같은지 확인합니다. 원본 파일과 라이선스를 저장한 뒤 `sources.csv`에 눈누·제작사·다운로드·라이선스 주소, 파일 경로와 해시를 기록합니다. 항목이 실패하면 오류를 출력하고 다음 항목을 처리합니다. 실패가 있는 실행의 종료 코드는 1입니다.
 
 눈누에는 공개 검색 한 페이지와 필요한 개별 상세 페이지만 요청하며, `robots.txt`와 요청 간격을 적용합니다. 새 제작자 출처를 등록할 때는 원본 폰트의 라이선스에서 프로젝트 사용 및 공개 미리보기 조건을 확인합니다.
+
+신규 `sources.csv` 행에는 제작사명(`manufacturer`), UTC 수집 시각(`collected_at`), 성공 상태(`status`)가 저장됩니다. 기존 행의 과거 수집 시각은 확인된 값이 없어 빈 값으로 유지됩니다. `crawl_state.json`에는 URL별 성공·실패·수동 확인 상태와 마지막 시도 시각을 기록합니다. 실패 항목은 다음 같은 종류의 수집 실행에서 재시도하고 세 번째 실패 후 `manual_review`로 전환합니다. 원인을 해결한 뒤 `python crawl/collect.py retry-manual "<다운로드 URL>"`을 실행하면 재시도 대기열로 돌아갑니다.
+
+## 하루 1회 자동 실행
+
+Windows에서는 프로젝트 루트에서 아래 명령으로 이 PC의 로컬 시각 오전 9시에 수집하도록 등록합니다. 승인된 수집 URL을 별도 파일에서 관리하면 `register-daily.ps1`에 `-Manifest`로 그 파일을 지정합니다. 기본 목록은 `crawl/sources.example.json`입니다.
+
+```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r crawl/requirements.txt
+.\crawl\register-daily.ps1
+Get-ScheduledTaskInfo -TaskName KingsejongFontCrawlerDaily
+```
+
+Linux에서는 `crontab -e`에서 프로젝트와 Python 경로를 서버의 실제 경로로 바꿔 추가합니다. 오전 9시는 서버의 cron 시간대를 따릅니다.
+
+```cron
+0 9 * * * cd /opt/kingsejong && .venv/bin/python crawl/collect.py download crawl/sources.example.json
+```
+
+Playwright는 배포처의 JavaScript 다운로드 버튼을 눌러야 할 때 사용할 수 있습니다. 배포처별로 `page.expect_download()`와 버튼 선택자를 사용해 다운로드를 처리합니다. 현재 수집 명령은 직접 다운로드 URL을 사용합니다. [Playwright 다운로드 문서](https://playwright.dev/python/docs/downloads)
 
 인덱스 스트리밍을 위해 수집기는 카탈로그에 저장된 폰트의 등록 JSON을 `registrations`에 발행합니다. `python crawl/collect.py enqueue`를 실행하면 수집 목록에서 빠진 등록만 다시 발행합니다. [Spark 스트리밍 실행 방법](../batch/README.md#spark-스트리밍으로-신규-서체-추가)

@@ -10,3 +10,6 @@
 /.idea/shelf/
 /.idea/workspace.xml
 /.idea/httpRequests/
+
+# Local font binaries, indexes, and captures
+/data/
