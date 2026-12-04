@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import argparse
 import csv
@@ -159,6 +159,20 @@ def save_catalog(path: Path, fields, rows) -> None:
     write_atomic(path, buf.getvalue().encode("utf-8-sig"))
 
 
+def publish_registration(output: Path, row) -> bool:
+    digest, filename = row.get("sha256"), row.get("file")
+    if not digest or not filename or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        return False
+    inbox = output / "registrations"
+    inbox.mkdir(parents=True, exist_ok=True)
+    event = inbox / f"{digest}.json"
+    if event.exists():
+        return False
+    payload = dict(version=1, file=filename, sha256=digest)
+    write_atomic(event, json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+    return True
+
+
 def describe_font(raw: bytes):
     extension = {b"\x00\x01\x00\x00": ".ttf", b"true": ".ttf", b"OTTO": ".otf"}.get(raw[:4])
     if extension is None:
@@ -178,6 +192,8 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
     with FileLock(str(output / ".crawl.lock"), timeout=5):
         catalog = output / "sources.csv"
         fields, rows = read_catalog(catalog)
+        for row in rows:
+            publish_registration(output, row)
         signatures = {
             (key(row["font_family"]), key(row["font_subfamily"])) for row in rows
             if row.get("font_family") and row.get("font_subfamily")
@@ -243,6 +259,7 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
                 existing_urls.add(url)
                 existing_pages.add(source.noonnu_url)
                 added += 1
+                publish_registration(output, row)
                 print(f"Added: {source.family} [{style}]")
             except (requests.RequestException, TTLibError, ValueError, KeyError, OSError) as error:
                 failed += 1
@@ -277,9 +294,21 @@ def main() -> int:
     naver = commands.add_parser("collect-naver", help="Match one Noonnu page against Naver's official catalog")
     naver.add_argument("--page", type=int, default=1)
     naver.add_argument("--limit", type=int, default=5)
+    commands.add_parser("enqueue", help="Publish missing registrations from the local catalog")
     args = parser.parse_args()
     if getattr(args, "page", 1) < 1 or getattr(args, "limit", 1) < 1:
         parser.error("--page and --limit must be positive")
+    if args.command == "enqueue":
+        try:
+            args.output.mkdir(parents=True, exist_ok=True)
+            with FileLock(str(args.output / ".crawl.lock"), timeout=5):
+                _, rows = read_catalog(args.output / "sources.csv")
+                total = sum(publish_registration(args.output, row) for row in rows)
+            print(f"Published {total} registrations.")
+            return 0
+        except (OSError, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 1
     with requests.Session() as session:
         web = Web(session)
         try:

@@ -1,11 +1,23 @@
 """Shared pixel normalization and reference-glyph rendering."""
 
+from hashlib import sha256
+from pathlib import Path, PurePosixPath
+import unicodedata
+
 import freetype
 from PIL import Image
 
 FEATURE_VERSION = "gray32-v1"
 FEATURE_SIZE = 32
 RENDER_SIZE = 128
+MAX_FONT_BYTES = 64 * 1024 * 1024
+
+
+def normalize_glyph(value: str) -> str:
+    glyph = unicodedata.normalize("NFC", value.strip())
+    if len(glyph) != 1 or not 0xAC00 <= ord(glyph) <= 0xD7A3:
+        raise ValueError("Expected one Hangul syllable (가–힣)")
+    return glyph
 
 
 def normalize_mask(mask: Image.Image) -> list[float] | None:
@@ -44,3 +56,35 @@ def render_feature(font_bytes: bytes, glyph: str) -> list[float] | None:
         "L", (bitmap.width, bitmap.rows), bytes(bitmap.buffer), "raw", "L", bitmap.pitch, 1
     )
     return normalize_mask(mask)
+
+
+def render_registration(entry, *, fonts_root, glyph):
+    digest, filename = entry
+    root = Path(fonts_root)
+    try:
+        path = (root / filename).resolve()
+    except RuntimeError:
+        return entry, "invalid_path", None
+    if not path.is_relative_to(root):
+        return entry, "path_outside_fonts", None
+    try:
+        if not path.is_file():
+            return entry, "file_missing", None
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_FONT_BYTES + 1)
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+        return entry, "file_missing", None
+    if len(raw) > MAX_FONT_BYTES:
+        return entry, "file_too_large", None
+    allowed = {".ttf": (b"\x00\x01\x00\x00", b"true"), ".otf": (b"OTTO",)}
+    if raw[:4] not in allowed[PurePosixPath(filename).suffix.lower()]:
+        return entry, "invalid_font", None
+    if sha256(raw).hexdigest() != digest:
+        return entry, "hash_mismatch", None
+    try:
+        feature = render_feature(raw, glyph)
+    except (freetype.FT_Exception, ValueError):
+        return entry, "invalid_font", None
+    if feature is None:
+        return entry, "glyph_missing", None
+    return entry, "indexed", feature
