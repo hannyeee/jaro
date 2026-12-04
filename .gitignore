@@ -7,9 +7,7 @@
 /.venv/
 
 # PyCharm
-/.idea/shelf/
-/.idea/workspace.xml
-/.idea/httpRequests/
+/.idea/
 
 # Local font binaries, indexes, and captures
 /data/

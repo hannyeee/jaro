@@ -76,6 +76,10 @@ def build_index(spark: SparkSession, entries, fonts_root: str, glyphs: list[str]
 
 def spark_session(app_name):
     builder = SparkSession.builder.appName(app_name)
+    # spark-submit has already selected the master for its Python gateway.
+    if os.environ.get("PYSPARK_GATEWAY_PORT"):
+        return builder.getOrCreate()
+
     conf = SparkConf()
     if conf.get("spark.master", "local[2]").startswith("local"):
         os.environ.setdefault("PYSPARK_PYTHON", sys.executable)

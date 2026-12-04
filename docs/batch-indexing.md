@@ -1,6 +1,6 @@
-# Spark 초기 서체 인덱스
+# Spark 초기 인덱싱과 신규 서체 스트리밍
 
-크롤러의 `data/fonts/sources.csv`와 원본 TTF·OTF를 입력으로 사용합니다. 기본 글자 목록은 [자주 쓰는 음절 34개](common_glyphs.txt)입니다. 폰트에 해당 글자가 있는지 확인한 뒤 32×32 회색조 이미지로 정규화해 0~1 범위의 픽셀값 1,024개를 Parquet에 저장합니다.
+수집기가 만든 `data/fonts/sources.csv`와 원본 TTF·OTF를 입력으로 사용합니다. 폰트에 해당 글자가 있는지 확인한 뒤 32×32 회색조 이미지로 정규화해 0~1 범위의 픽셀값 1,024개를 Parquet에 저장합니다. [서체 수집 방법](./font-collection.md) · [기본 한글 음절 34개](../batch/common_glyphs.txt)
 
 ## 로컬에서 실행
 
@@ -16,14 +16,21 @@ python batch/build_index.py
 
 ## YARN에서 실행
 
-YARN의 Spark 버전과 맞는 PySpark를 사용하고 작업 노드의 Python 환경에 Pillow와 FreeType(freetype-py)를 설치합니다. 드라이버에서 읽을 CSV 경로와 작업 노드에서 읽을 HDFS 폰트 경로를 지정합니다.
+`master-01`에서 제출합니다. 드라이버는 마스터에서 로컬 `sources.csv`를 읽고, YARN Executor는 HDFS의 원본 폰트를 읽습니다. 마스터와 워커의 공용 Python 환경을 지정합니다. [설치 버전과 경로](./server-deployment.md)
 
 ```bash
-spark-submit --master yarn --deploy-mode client batch/build_index.py \
+cd /opt/kingsejong
+export HADOOP_CONF_DIR=/etc/hadoop
+/opt/spark/bin/spark-submit --master yarn --deploy-mode client \
+  --conf spark.pyspark.python=/opt/kingsejong-spark-python/bin/python \
+  --conf spark.yarn.archive=hdfs://master-01:8020/spark/4.1.4/jars.zip \
+  batch/build_index.py \
   --manifest data/fonts/sources.csv \
-  --fonts-root hdfs:///kingsejong/fonts \
-  --output hdfs:///kingsejong/index/initial
+  --fonts-root hdfs://master-01:8020/kingsejong/fonts \
+  --output hdfs://master-01:8020/kingsejong/index/initial
 ```
+
+이미 인덱스가 있으면 새 출력 디렉터리를 지정합니다. 웹에 반영할 때는 배치에서 사용한 `sources.csv`와 완성된 Parquet을 같은 버전으로 서비스 VM에 복사합니다. [폰트와 인덱스 배포 경로](./server-deployment.md#프로젝트-코드와-폰트-배포)
 
 ## 출력 형식
 
@@ -38,7 +45,7 @@ spark-submit --master yarn --deploy-mode client batch/build_index.py \
 
 ## Spark 스트리밍으로 신규 서체 추가
 
-초기 인덱스를 한 번 만든 뒤 같은 PC에서 스트리밍을 실행합니다. 로컬 Spark의 Java와 Python 설정은 위 실행 방법과 같습니다.
+초기 인덱스를 로컬에 준비한 뒤 같은 PC에서 스트리밍을 실행합니다. 스트리밍의 원본 폰트, 등록 편지함, 초기 인덱스, 증분 출력, 체크포인트는 모두 실행 PC의 파일시스템 경로로 지정합니다. YARN 배치 결과를 활용할 때는 초기 Parquet과 대응하는 `sources.csv`를 먼저 로컬에 복사합니다.
 
 ```powershell
 python -m pip install -r batch/requirements.txt
@@ -55,7 +62,7 @@ python crawl/collect.py download crawl/sources.example.json
 
 스트리밍은 초기 인덱스에 들어 있는 모든 글자와 특징 버전을 사용합니다. 각 폰트에서 아직 색인되지 않은 글자만 처리합니다. 초기 글자 목록을 변경한 경우 새 스트리밍 체크포인트 경로를 지정합니다. 파일 형식과 내용의 SHA-256을 확인한 뒤 배치와 동일한 함수로 32×32 픽셀 벡터를 만듭니다. 중복 등록, 깨진 입력, 누락 파일, 해시 불일치, 글자 미지원은 `data/index/updates/<커밋 ID>/results.jsonl`에서 상태로 확인할 수 있습니다. 잘못된 등록을 수정하려면 새 파일명으로 등록 이벤트를 발행합니다. 등록 파일에는 `version`(1), `file`(폰트 폴더 기준 상대 경로), `sha256`이 필요합니다.
 
-초기 Parquet와 신규 Parquet를 함께 조회하려면 아래 함수를 사용합니다. 스트리밍은 `data/index/updates`에 완료된 증분을 저장하고, `data/index/stream-checkpoint`에서 진행 지점을 이어갑니다.
+초기 Parquet과 신규 Parquet을 함께 조회하려면 아래 함수를 사용합니다. 스트리밍은 `data/index/updates`에 완료된 증분을 저장하고, `data/index/stream-checkpoint`에서 진행 지점을 이어갑니다. 웹 서비스에 증분을 반영할 때는 완료된 증분 디렉터리와 갱신된 `sources.csv`를 서비스 쪽의 같은 상대 경로에 복사합니다.
 
 ```python
 from batch.index_store import read_search_index

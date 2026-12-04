@@ -42,4 +42,6 @@ Linux에서는 `crontab -e`에서 프로젝트와 Python 경로를 서버의 실
 
 Playwright는 배포처의 JavaScript 다운로드 버튼을 눌러야 할 때 사용할 수 있습니다. 배포처별로 `page.expect_download()`와 버튼 선택자를 사용해 다운로드를 처리합니다. 현재 수집 명령은 직접 다운로드 URL을 사용합니다. [Playwright 다운로드 문서](https://playwright.dev/python/docs/downloads)
 
-인덱스 스트리밍을 위해 수집기는 카탈로그에 저장된 폰트의 등록 JSON을 `registrations`에 발행합니다. `python crawl/collect.py enqueue`를 실행하면 수집 목록에서 빠진 등록만 다시 발행합니다. [Spark 스트리밍 실행 방법](../batch/README.md#spark-스트리밍으로-신규-서체-추가)
+수집기는 로컬 인덱스 스트리밍이 읽을 등록 JSON을 `data/fonts/registrations`에 발행합니다. `python crawl/collect.py enqueue`를 실행하면 등록 JSON이 빠진 항목만 발행합니다. [Spark 스트리밍 실행 방법](./batch-indexing.md#spark-스트리밍으로-신규-서체-추가)
+
+VMware에서 배치로 색인할 때는 원본 폰트를 HDFS에 올리고 `sources.csv`의 상대 경로 구조를 유지합니다. [폰트와 인덱스 배포 경로](./server-deployment.md#프로젝트-코드와-폰트-배포)
