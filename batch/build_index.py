@@ -10,7 +10,7 @@ import sys
 from pyspark import SparkConf
 from pyspark.sql import SparkSession, functions as F, types as T
 
-from glyph_features import FEATURE_VERSION, normalize_glyph, render_feature
+from glyph_features import FEATURE_VERSION, normalize_glyph, render_glyphs
 
 
 def read_manifest(path: Path, limit: int | None):
@@ -40,15 +40,19 @@ def read_manifest(path: Path, limit: int | None):
     return list(entries.items())
 
 
-def build_index(spark: SparkSession, entries, fonts_root: str, glyph: str, output: str):
+def build_index(spark: SparkSession, entries, fonts_root: str, glyphs: list[str], output: str):
     spark.sparkContext.addPyFile(str(Path(__file__).with_name("glyph_features.py").resolve()))
     root = fonts_root.rstrip("/")
     paths = [f"{root}/{file}" for _, file in entries]
-    render = F.udf(render_feature, T.ArrayType(T.FloatType(), containsNull=False))
+    feature_schema = T.StructType([
+        T.StructField("glyph", T.StringType(), False),
+        T.StructField("feature", T.ArrayType(T.FloatType(), containsNull=False), False),
+    ])
+    render = F.udf(render_glyphs, T.ArrayType(feature_schema, containsNull=False))
     rendered = (
         spark.read.format("binaryFile").load(paths)
         .select(F.sha2("content", 256).alias("font_id"),
-                render("content", F.lit(glyph)).alias("feature"))
+                render("content", F.array(*map(F.lit, glyphs))).alias("features"))
         .cache()
     )
     try:
@@ -57,13 +61,13 @@ def build_index(spark: SparkSession, entries, fonts_root: str, glyph: str, outpu
         if set(actual_ids) != expected_ids or len(actual_ids) != len(expected_ids):
             missing = sorted(expected_ids - set(actual_ids))
             raise ValueError(f"Font hashes do not match the manifest; missing IDs: {missing}")
-        index = rendered.where(F.col("feature").isNotNull()).select(
-            "font_id", F.lit(glyph).alias("glyph"), "feature",
+        index = rendered.select("font_id", F.explode("features").alias("row")).select(
+            "font_id", "row.glyph", "row.feature",
             F.lit(FEATURE_VERSION).alias("feature_version")
         )
         count = index.count()
         if not count:
-            raise ValueError(f"No supported glyphs for {glyph!r}; nothing to index")
+            raise ValueError("None of the requested glyphs are supported by the selected fonts")
         index.write.mode("errorifexists").parquet(output)
         return count
     finally:
@@ -84,13 +88,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=Path("data/fonts/sources.csv"))
     parser.add_argument("--fonts-root", default="data/fonts", help="Executor-readable path or HDFS URI")
-    parser.add_argument("--glyph", default="가", help="One precomposed Hangul syllable")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--glyph", help="Index just one Hangul syllable")
+    selection.add_argument("--glyphs-file", type=Path, help="UTF-8 file of whitespace-separated syllables")
     parser.add_argument("--output", default="data/index/initial", help="New Parquet directory")
     parser.add_argument("--limit", type=int, help="Use only the first N manifest fonts for a smoke run")
     args = parser.parse_args()
     try:
-        glyph = normalize_glyph(args.glyph)
-    except ValueError as error:
+        if args.glyph is not None:
+            glyphs = [normalize_glyph(args.glyph)]
+        else:
+            path = args.glyphs_file or Path(__file__).with_name("common_glyphs.txt")
+            glyphs = list(dict.fromkeys(map(normalize_glyph, path.read_text(encoding="utf-8-sig").split())))
+            if not glyphs:
+                raise ValueError("The glyph list is empty")
+    except (OSError, ValueError) as error:
         parser.error(str(error))
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
@@ -101,8 +113,8 @@ def main():
     spark.conf.set("spark.sql.execution.python.udf.maxRecordsPerBatch", 1)
     spark.conf.set("spark.sql.files.maxPartitionBytes", 32 * 1024 * 1024)
     try:
-        count = build_index(spark, entries, args.fonts_root, glyph, args.output)
-        print(f"Indexed {count}/{len(entries)} fonts for {glyph!r}: {args.output}")
+        count = build_index(spark, entries, args.fonts_root, glyphs, args.output)
+        print(f"Indexed {count} rows from {len(entries)} fonts and {len(glyphs)} requested glyphs: {args.output}")
     finally:
         spark.stop()
 

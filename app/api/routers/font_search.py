@@ -7,7 +7,8 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from pyarrow import ArrowException
 
-from app.core.font_search import CaptureError, MAX_IMAGE_BYTES, capture_feature, search_fonts
+from app.core.font_search import CaptureError, MAX_IMAGE_BYTES, UnindexedGlyph, capture_feature, search_fonts
+from batch.glyph_features import normalize_glyph
 
 router = APIRouter(prefix="/api")
 logger = logging.getLogger(__name__)
@@ -35,8 +36,10 @@ class SearchResult(BaseModel):
     503: {"description": "The local index or source catalog is unavailable"},
 })
 def search(image: Annotated[UploadFile, File()], glyph: Annotated[str, Form()] = "가"):
-    if glyph != "가":
-        raise HTTPException(422, "현재 ‘가’ 한 글자만 검색할 수 있어요.")
+    try:
+        glyph = normalize_glyph(glyph)
+    except ValueError as error:
+        raise HTTPException(422, "이미지 속 한글 한 글자를 입력해 주세요.") from error
     raw = image.file.read(MAX_IMAGE_BYTES + 1)
     if len(raw) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "이미지는 10 MB 이하여야 해요.")
@@ -46,6 +49,8 @@ def search(image: Annotated[UploadFile, File()], glyph: Annotated[str, Form()] =
         raise HTTPException(error.status_code, str(error)) from error
     try:
         results = search_fonts(feature, glyph)
+    except UnindexedGlyph as error:
+        raise HTTPException(422, f"‘{glyph}’는 아직 검색 인덱스에 없어요.") from error
     except (OSError, ArrowException, KeyError, TypeError, ValueError) as error:
         logger.warning("Could not query the local font index", exc_info=True)
         raise HTTPException(503, "로컬 글꼴 인덱스를 읽을 수 없어요.") from error

@@ -43,13 +43,14 @@ def parse_registration(value):
         return None
 
 
-def write_micro_batch(frame, batch_id, *, fonts_root, glyph, updates, indexed):
+def write_micro_batch(frame, batch_id, *, fonts_root, glyphs, updates, indexed):
     events = sorted((row.registration, row.value) for row in frame.collect())
     if not events:
         return
 
     # The same input files have the same commit directory even after a checkpoint reset.
-    fingerprint = sha256(json.dumps(events, ensure_ascii=True).encode("utf-8")).hexdigest()
+    identity = events if len(glyphs) == 1 else [glyphs, events]
+    fingerprint = sha256(json.dumps(identity, ensure_ascii=True).encode("utf-8")).hexdigest()
     destination = updates / fingerprint
     if destination.exists():
         return
@@ -64,27 +65,35 @@ def write_micro_batch(frame, batch_id, *, fonts_root, glyph, updates, indexed):
             continue
         digest, filename = entry
         report.update(font_id=digest, file=filename)
-        if digest in indexed or entry in candidates:
+        pending = [glyph for glyph in glyphs if (digest, glyph) not in indexed]
+        if not pending or entry in candidates:
             reports.append(dict(report, status="duplicate"))
         else:
-            candidates[entry] = report
+            candidates[entry] = (report, pending)
 
     spark = frame.sparkSession
     features = []
-    new_ids = set()
+    new_keys = set()
     if candidates:
-        worker = partial(render_registration, fonts_root=str(fonts_root), glyph=glyph)
-        partitions = min(len(candidates), spark.sparkContext.defaultParallelism)
-        results = spark.sparkContext.parallelize(sorted(candidates), partitions).map(worker).collect()
-        for entry, status, feature in results:
+        worker = partial(render_registration, fonts_root=str(fonts_root))
+        work = [(entry, candidates[entry][1]) for entry in sorted(candidates)]
+        partitions = min(len(work), spark.sparkContext.defaultParallelism)
+        results = spark.sparkContext.parallelize(work, partitions).map(worker).collect()
+        for entry, status, vectors in results:
             digest, _ = entry
-            if feature is not None:
-                if digest in new_ids:
-                    status = "duplicate"
-                else:
+            report, pending = candidates[entry]
+            if vectors:
+                added = []
+                for glyph, feature in vectors:
+                    if (digest, glyph) in new_keys:
+                        continue
                     features.append((digest, glyph, feature, FEATURE_VERSION))
-                    new_ids.add(digest)
-            reports.append(dict(candidates[entry], status=status))
+                    new_keys.add((digest, glyph))
+                    added.append(glyph)
+                status = "indexed" if added else "duplicate"
+                report["glyphs_indexed"] = added
+                report["glyphs_missing"] = sorted(set(pending) - {glyph for glyph, _ in vectors})
+            reports.append(dict(report, status=status))
 
     # Publish features and their outcome report together on the same filesystem.
     with TemporaryDirectory(prefix=".font-index-", dir=updates) as temporary:
@@ -98,8 +107,8 @@ def write_micro_batch(frame, batch_id, *, fonts_root, glyph, updates, indexed):
             for report in reports:
                 stream.write(json.dumps(report, ensure_ascii=False) + "\n")
         staged.rename(destination)
-    indexed.update(new_ids)
-    print(f"Batch {batch_id}: {len(new_ids)} indexed, {len(reports) - len(new_ids)} other outcomes",
+    indexed.update(new_keys)
+    print(f"Batch {batch_id}: {len(new_keys)} font-glyph rows from {len(reports)} registrations",
           flush=True)
 
 
@@ -118,16 +127,16 @@ def stream_index(spark, fonts_root, inbox, initial, updates, checkpoint, availab
         records = read_search_index(spark, initial, updates).select(
             "font_id", "glyph", "feature_version"
         ).collect()
-        profiles = {(row.glyph, row.feature_version) for row in records}
-        if len(profiles) != 1 or next(iter(profiles))[1] != FEATURE_VERSION:
-            raise ValueError("Expected one glyph with the current feature version in the initial index")
-        glyph, _ = next(iter(profiles))
-        indexed = {row.font_id for row in records}
-        if len(indexed) != len(records):
-            raise ValueError("The current index already contains duplicate font IDs")
+        initial_profiles = spark.read.parquet(str(initial)).select("glyph", "feature_version").distinct()
+        glyphs = sorted(row.glyph for row in initial_profiles.collect()
+                        if row.feature_version == FEATURE_VERSION)
+        if not glyphs:
+            raise ValueError("No glyphs with the current feature version in the initial index")
+        indexed = {(row.font_id, row.glyph) for row in records if row.feature_version == FEATURE_VERSION}
 
+        scope = {"glyph": glyphs[0]} if len(glyphs) == 1 else {"glyphs": glyphs}
         config = dict(inbox=str(inbox), fonts_root=str(fonts_root), initial=str(initial),
-                      updates=str(updates), glyph=glyph, feature_version=FEATURE_VERSION)
+                      updates=str(updates), feature_version=FEATURE_VERSION, **scope)
         binding = checkpoint / "_kingsejong_config.json"
         if binding.exists():
             if json.loads(binding.read_text(encoding="utf-8")) != config:
@@ -147,7 +156,7 @@ def stream_index(spark, fonts_root, inbox, initial, updates, checkpoint, availab
             .select("value", F.input_file_name().alias("registration"))
         )
         sink = incoming.writeStream.option("checkpointLocation", str(checkpoint)).foreachBatch(
-            partial(write_micro_batch, fonts_root=fonts_root, glyph=glyph, updates=updates, indexed=indexed)
+            partial(write_micro_batch, fonts_root=fonts_root, glyphs=glyphs, updates=updates, indexed=indexed)
         )
         query = (sink.trigger(availableNow=True) if available_now
                  else sink.trigger(processingTime="5 seconds")).start()

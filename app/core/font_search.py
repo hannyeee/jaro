@@ -24,6 +24,10 @@ class CaptureError(ValueError):
         self.status_code = status_code
 
 
+class UnindexedGlyph(ValueError):
+    pass
+
+
 def background_level(image: Image.Image) -> int:
     width, height = image.size
     edges = ((0, 0, width, 1), (0, height - 1, width, height),
@@ -106,7 +110,7 @@ def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
         ranked.append((distance, row["font_id"], source, vector))
 
     if not ranked:
-        raise ValueError(f"No indexed fonts for {glyph!r}")
+        raise UnindexedGlyph(glyph)
     families = set()
     results = []
     for distance, font_id, source, vector in sorted(ranked, key=lambda row: row[:2]):
