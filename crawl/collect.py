@@ -8,15 +8,18 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+from stat import S_ISLNK
+from struct import error as StructError
 import sys
 import time
 import unicodedata
 from urllib.parse import quote, urlsplit
 from urllib.robotparser import RobotFileParser
 from uuid import uuid4
-from zipfile import BadZipFile, ZipFile, is_zipfile
+from zipfile import BadZipFile, ZipFile, ZipInfo, is_zipfile
+from zlib import error as ZlibError
 
 from bs4 import BeautifulSoup
 from filelock import FileLock
@@ -37,6 +40,15 @@ FIELDS = (
     "manufacturer", "collected_at", "status",
 )
 MAX_FONT_BYTES = 64 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 2 * MAX_FONT_BYTES
+MAX_ARCHIVE_MEMBERS = 4096
+MAX_ARCHIVE_DEPTH = 3
+FONT_SUFFIXES = {".ttf", ".otf"}
+LICENSE_SUFFIXES = {"", ".txt", ".md", ".html", ".htm", ".pdf", ".rtf", ".png", ".jpg", ".jpeg"}
+LICENSE_MARKERS = (
+    "license", "licence", "ofl", "copyright", "readme",
+    "라이선스", "라이센스", "사용범위", "사용권", "저작권", "이용약관",
+)
 
 
 @dataclass(frozen=True)
@@ -50,6 +62,12 @@ class Source:
     license_url: str
     manufacturer: str = ""
     expected_font_family: str = ""
+
+
+@dataclass(frozen=True)
+class PackageFile:
+    path: PurePosixPath | None
+    data: bytes
 
 
 def key(name: str) -> str:
@@ -193,23 +211,100 @@ def describe_font(raw: bytes):
     return family, style, hangul, extension, variable
 
 
-def font_files(raw: bytes):
+def archive_member_path(entry: ZipInfo) -> PurePosixPath | None:
+    name = entry.orig_filename
+    if not entry.flag_bits & 0x800:
+        try:
+            decoded = name.encode("cp437").decode("cp949")
+        except UnicodeError:
+            pass
+        else:
+            if re.search(r"[\uac00-\ud7a3]", decoded):
+                name = decoded
+    name = unicodedata.normalize("NFC", name.replace("\\", "/"))
+    path = PurePosixPath(name)
+    if (name.endswith("/") or S_ISLNK(entry.external_attr >> 16)
+            or path.is_absolute() or not path.parts or re.search(r"[\x00-\x1f\x7f:]", name)
+            or any(part.startswith(".") or part.casefold() == "__macosx" for part in path.parts)):
+        return None
+    return path
+
+
+def read_package(raw: bytes):
     stream = BytesIO(raw)
-    if not is_zipfile(stream):
-        yield raw, False
-        return
-    with ZipFile(stream) as archive:
-        members = sorted(
-            (entry for entry in archive.infolist() if not entry.is_dir()
-             and not entry.filename.startswith("__MACOSX/")
-             and Path(entry.filename).suffix.lower() in {".ttf", ".otf"}),
-            key=lambda entry: entry.filename,
-        )
-        if not members or sum(entry.file_size for entry in members) > MAX_FONT_BYTES:
-            raise ValueError("ZIP must contain TTF/OTF files within the uncompressed size limit")
-        for entry in members:
-            with archive.open(entry) as font:
-                yield font.read(entry.file_size + 1), True
+    if not is_zipfile(stream) and not raw.startswith((b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")):
+        return [PackageFile(None, raw)], [], []
+
+    fonts: list[PackageFile] = []
+    licenses: list[PackageFile] = []
+    errors: list[str] = []
+    member_count = expanded_bytes = 0
+
+    def scan(contents: BytesIO, prefix: PurePosixPath, depth: int) -> None:
+        nonlocal member_count, expanded_bytes
+        with ZipFile(contents) as archive:
+            entries = archive.infolist()
+            member_count += len(entries)
+            if member_count > MAX_ARCHIVE_MEMBERS:
+                raise ValueError("ZIP package exceeds the member count limit")
+
+            for entry in entries:
+                relative = archive_member_path(entry)
+                if relative is None:
+                    continue
+                path = prefix / relative
+                suffix = path.suffix.lower()
+                is_license = suffix in LICENSE_SUFFIXES and any(
+                    marker in key(path.stem) for marker in LICENSE_MARKERS
+                )
+                if suffix not in FONT_SUFFIXES and suffix != ".zip" and not is_license:
+                    continue
+                if suffix == ".zip" and depth >= MAX_ARCHIVE_DEPTH:
+                    errors.append(f"{path}: ZIP nesting exceeds the depth limit")
+                    continue
+
+                expanded_bytes += entry.file_size
+                if entry.file_size > MAX_FONT_BYTES or expanded_bytes > MAX_ARCHIVE_BYTES:
+                    raise ValueError(f"{path}: ZIP package exceeds the uncompressed size limit")
+                try:
+                    with archive.open(entry) as member:
+                        data = member.read(entry.file_size + 1)
+                    if len(data) != entry.file_size:
+                        raise BadZipFile("Member size does not match ZIP metadata")
+                    if suffix == ".zip":
+                        scan(BytesIO(data), path, depth + 1)
+                    elif is_license:
+                        licenses.append(PackageFile(path, data))
+                    else:
+                        fonts.append(PackageFile(path, data))
+                except (BadZipFile, NotImplementedError, RuntimeError, OSError, EOFError, ZlibError) as error:
+                    errors.append(f"{path}: {error}")
+
+    scan(stream, PurePosixPath(), 0)
+    if not fonts:
+        raise ValueError("\n".join(["ZIP contains no readable TTF/OTF fonts", *errors]))
+    fonts.sort(key=lambda member: (member.path.suffix.lower() != ".ttf", member.path.as_posix()))
+    return fonts, licenses, errors
+
+
+def save_license(folder: Path, official_text: str, path: PurePosixPath | None, licenses: list[PackageFile]):
+    references = []
+    for parent in path.parents if path is not None else ():
+        nearby = [member for member in licenses if member.path.parent == parent]
+        if not nearby:
+            continue
+        asset_dir = folder / "licenses"
+        asset_dir.mkdir(exist_ok=True)
+        for member in sorted(nearby, key=lambda item: item.path.as_posix()):
+            asset_name = sha256(member.data).hexdigest() + member.path.suffix.lower()
+            write_atomic(asset_dir / asset_name, member.data)
+            references.append(f"{member.path.as_posix()} -> licenses/{asset_name}")
+        break
+    if references:
+        official_text += "\n\nArchive license files\n" + "\n".join(references)
+    license_file = folder / "LICENSE.txt"
+    write_atomic(license_file, (official_text + "\n").encode("utf-8"))
+    return license_file
 
 
 def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False) -> int:
@@ -233,7 +328,7 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
         attempted = set()
         pending = [
             Source(**entry["source"]) for entry in state.values()
-            if entry["status"] == "failed" and entry["naver"] == naver
+            if entry["status"] in {"failed", "pending"} and entry["naver"] == naver
         ]
         for source in chain(pending, sources):
             if added >= limit:
@@ -255,19 +350,31 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
                     approved_url(source_url)
                 web.verify(source)
                 package, _ = web.get(url, MAX_FONT_BYTES)
-                for raw, from_zip in font_files(package):
+                fonts, licenses, errors = read_package(package)
+                pending_fonts = False
+                for member in fonts:
+                    raw = member.data
                     digest = sha256(raw).hexdigest()
-                    family, style, count, extension, variable = describe_font(raw)
-                    if source.expected_font_family:
-                        valid_names = {key(source.expected_font_family), key(source.family)}
-                        if from_zip and variable:
-                            valid_names.add(key(source.expected_font_family + " Variable"))
-                        if key(family) not in valid_names:
-                            raise ValueError(f"Font family does not match {source.family}: {family}")
+                    try:
+                        family, style, count, extension, variable = describe_font(raw)
+                        if source.expected_font_family:
+                            valid_names = {key(source.expected_font_family), key(source.family)}
+                            if member.path is not None and variable:
+                                valid_names.add(key(source.expected_font_family + " Variable"))
+                            if key(family) not in valid_names:
+                                raise ValueError(f"Font family does not match {source.family}: {family}")
+                    except (TTLibError, ValueError, KeyError, OSError, IndexError, StructError) as error:
+                        if member.path is None:
+                            raise ValueError(str(error)) from error
+                        errors.append(f"{member.path}: {error}")
+                        continue
                     signature = (key(family), key(style))
                     if digest in hashes or signature in signatures:
                         print(f"Skip duplicate: {family} [{style}]")
                         continue
+                    if added >= limit:
+                        pending_fonts = True
+                        break
                     if source.license_url not in license_cache:
                         terms = web.license_text(source.license_url)
                         if naver:
@@ -282,11 +389,10 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
                     folder = output / "collected" / digest
                     folder.mkdir(parents=True, exist_ok=True)
                     font_file = folder / ("font" + extension)
-                    license_file = folder / "LICENSE.txt"
                     write_atomic(font_file, raw)
-                    write_atomic(
-                        license_file,
-                        (source.license_url + "\n\n" + license_cache[source.license_url] + "\n").encode("utf-8"),
+                    license_file = save_license(
+                        folder, source.license_url + "\n\n" + license_cache[source.license_url],
+                        member.path, licenses,
                     )
                     row = dict(
                         family=source.family, style=style, noonnu_url=source.noonnu_url,
@@ -306,7 +412,9 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
                     added += 1
                     publish_registration(output, row)
                     print(f"Added: {source.family} [{style}]")
-                state[url] = dict(record, status="success", failures=0)
+                if errors:
+                    raise ValueError("\n".join(errors))
+                state[url] = dict(record, status="pending" if pending_fonts else "success", failures=0)
             except (requests.RequestException, TTLibError, ValueError, KeyError, OSError, BadZipFile, RuntimeError) as error:
                 failed += 1
                 failures = previous.get("failures", 0) + 1

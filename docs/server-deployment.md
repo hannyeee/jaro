@@ -62,14 +62,15 @@ scp .\example.ttf test@192.168.0.183:/home/test/
 ssh test@192.168.0.183
 ```
 
-마스터에서 폰트를 HDFS에 올립니다.
+마스터에서 폰트를 HDFS의 `/kingsejong/fonts/collected`에 올립니다. 아래 예시는 `sources.csv`의 `file` 값이 `example.ttf`인 경우입니다.
 
 ```bash
-hdfs dfs -put ~/example.ttf /kingsejong/fonts/example.ttf
-hdfs dfs -ls /kingsejong/fonts/example.ttf
+hdfs dfs -mkdir -p /kingsejong/fonts/collected
+hdfs dfs -put ~/example.ttf /kingsejong/fonts/collected/example.ttf
+hdfs dfs -ls /kingsejong/fonts/collected/example.ttf
 ```
 
-검색에 사용할 때는 `sources.csv`에 HDFS 폰트 루트 기준 상대 경로인 `file`, 원본의 `sha256`, 서체 이름과 공식 출처를 기록합니다. 수집기에서 생성한 파일을 옮길 때는 목록의 상대 경로를 그대로 유지합니다. Spark 배치가 만든 Parquet와 해당 `sources.csv`를 서비스의 `/opt/kingsejong/data/index/initial`과 `/opt/kingsejong/data/fonts/sources.csv`에 함께 반영해야 웹 검색에 나타납니다. [배치 실행 방법](./batch-indexing.md#yarn에서-실행)
+검색에 사용할 때는 `/home/test/sources.csv`에 HDFS 폰트 루트 기준 상대 경로인 `file`, 원본의 `sha256`, 서체 이름과 공식 출처를 기록합니다. `file`에 `collected/`가 포함된 목록은 배치의 폰트 루트를 한 단계 위인 `/kingsejong/fonts`로 지정합니다. Spark 배치가 만든 Parquet와 해당 `sources.csv`를 서비스의 `/opt/kingsejong/data/index/initial`과 `/opt/kingsejong/data/fonts/sources.csv`에 함께 반영해야 웹 검색에 나타납니다. [배치 실행 방법](./batch-indexing.md#yarn에서-실행)
 
 ## 검증 결과
 

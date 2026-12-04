@@ -16,21 +16,75 @@ python batch/build_index.py
 
 ## YARN에서 실행
 
-`master-01`에서 제출합니다. 드라이버는 마스터에서 로컬 `sources.csv`를 읽고, YARN Executor는 HDFS의 원본 폰트를 읽습니다. 마스터와 워커의 공용 Python 환경을 지정합니다. [설치 버전과 경로](./server-deployment.md)
+`master-01`의 `test` 계정으로 제출합니다. 드라이버는 마스터에서 `/home/test/sources.csv`를 읽고, YARN Executor는 HDFS의 원본 폰트를 읽습니다. 마스터와 워커의 공용 Python 환경을 지정합니다. [설치 버전과 경로](./server-deployment.md)
+
+현재 업로드한 폰트는 `/kingsejong/fonts/collected`에 있습니다. Spark는 `--fonts-root` 뒤에 CSV의 `file` 값을 붙여 원본 경로를 만듭니다.
+
+| CSV의 `file` 예시 | `--fonts-root` |
+| --- | --- |
+| `Pretendard/Pretendard-Medium.otf` | `hdfs://master-01:8020/kingsejong/fonts/collected` |
+| `collected/<해시>/font.ttf` | `hdfs://master-01:8020/kingsejong/fonts` |
+
+아래 명령은 첫 번째 형식을 기준으로 합니다. 한 배치에 두 형식이 섞여 있다면 `sources.csv`의 `file` 경로를 공통 루트에 맞춰 통일합니다.
 
 ```bash
 cd /opt/kingsejong
 export HADOOP_CONF_DIR=/etc/hadoop
+INDEX_OUT="hdfs://master-01:8020/kingsejong/index/initial-$(date +%Y%m%d-%H%M%S)"
+
 /opt/spark/bin/spark-submit --master yarn --deploy-mode client \
   --conf spark.pyspark.python=/opt/kingsejong-spark-python/bin/python \
   --conf spark.yarn.archive=hdfs://master-01:8020/spark/4.1.4/jars.zip \
   batch/build_index.py \
-  --manifest data/fonts/sources.csv \
-  --fonts-root hdfs://master-01:8020/kingsejong/fonts \
-  --output hdfs://master-01:8020/kingsejong/index/initial
+  --manifest /home/test/sources.csv \
+  --fonts-root hdfs://master-01:8020/kingsejong/fonts/collected \
+  --output "$INDEX_OUT"
 ```
 
-이미 인덱스가 있으면 새 출력 디렉터리를 지정합니다. 웹에 반영할 때는 배치에서 사용한 `sources.csv`와 완성된 Parquet을 같은 버전으로 서비스 VM에 복사합니다. [폰트와 인덱스 배포 경로](./server-deployment.md#프로젝트-코드와-폰트-배포)
+실행이 끝나면 같은 터미널에서 `hdfs dfs -ls "$INDEX_OUT"`을 실행해 `_SUCCESS`와 `part-*.parquet`을 확인합니다. 웹에 반영할 때는 배치에서 사용한 `sources.csv`와 완성된 Parquet을 같은 버전으로 서비스 VM에 복사합니다. [폰트와 인덱스 배포 경로](./server-deployment.md#프로젝트-코드와-폰트-배포)
+
+### 서로 다른 상대 경로가 섞인 경우
+
+서체 이름 폴더와 파일 해시 폴더를 `collected/` 아래에서 함께 쓸 수 있습니다. CSV에 `Pretendard/Pretendard-Medium.otf`와 `collected/<해시>/font.ttf`가 섞여 있으면, 배치용 사본에서 `file`이 모두 `collected/`로 시작하도록 맞춥니다. 공통 기준 경로는 `/kingsejong/fonts`입니다.
+
+마스터에서 `test` 계정으로 아래 명령을 실행하면 원본 목록을 유지하면서 HDFS에 없는 파일 경로를 확인할 수 있습니다. 모든 파일이 있는 경우에만 배치용 CSV를 생성합니다.
+
+```bash
+export HADOOP_CONF_DIR=/etc/hadoop
+python3 - <<'PY'
+import csv
+import subprocess
+
+root = "/kingsejong/fonts"
+with open("/home/test/sources.csv", encoding="utf-8-sig", newline="") as source:
+    reader = csv.DictReader(source)
+    fields, rows = reader.fieldnames, list(reader)
+
+for row in rows:
+    if not row["file"].startswith("collected/"):
+        row["file"] = "collected/" + row["file"]
+
+listing = subprocess.check_output(
+    ["/opt/hadoop/bin/hdfs", "dfs", "-ls", "-R", root + "/collected"],
+    encoding="utf-8",
+)
+present = {line.split(maxsplit=7)[-1] for line in listing.splitlines()
+           if line.startswith("-")}
+missing = sorted({f"{root}/{row['file']}" for row in rows} - present)
+if missing:
+    print(f"HDFS에 없는 파일 {len(missing)}개")
+    print(*missing, sep="\n")
+    raise SystemExit(1)
+
+with open("/home/test/sources-yarn.csv", "w", encoding="utf-8", newline="") as output:
+    writer = csv.DictWriter(output, fieldnames=fields)
+    writer.writeheader()
+    writer.writerows(rows)
+print(f"{len(rows)}개 경로 확인 완료. /home/test/sources-yarn.csv")
+PY
+```
+
+누락된 원본은 로컬 파일의 SHA-256을 목록과 대조한 뒤 해당 HDFS 경로에 올립니다. 사본이 생성되면 배치 명령에 `--manifest /home/test/sources-yarn.csv`와 `--fonts-root hdfs://master-01:8020/kingsejong/fonts`를 지정합니다. 웹에 반영할 때도 이 배치에 사용한 CSV를 Parquet과 함께 복사합니다.
 
 ## 출력 형식
 

@@ -19,7 +19,7 @@ flowchart LR
     Web <--> API
 ```
 
-1. **수집**은 공식 배포처의 폰트 원본과 라이선스를 저장하고, `sources.csv`에 상대 경로, SHA-256, 서체명, 스타일, 공식 출처를 기록합니다. 배치가 읽을 원본 폰트는 HDFS의 `/kingsejong/fonts`에 올립니다. [한글 서체 수집기](./font-collection.md)
+1. **수집**은 공식 배포처의 폰트 원본과 라이선스를 저장하고, `sources.csv`에 상대 경로, SHA-256, 서체명, 스타일, 공식 출처를 기록합니다. 배치가 읽을 원본 폰트는 HDFS의 `/kingsejong/fonts/collected`에 올립니다. [한글 서체 수집기](./font-collection.md)
 2. **초기 배치**는 `master-01`의 `sources.csv`와 HDFS의 폰트를 읽어, 기본 한글 음절 34개를 32×32 픽셀로 정규화합니다. 결과인 특징 벡터를 HDFS의 초기 Parquet에 저장합니다. [YARN에서 배치 실행](./batch-indexing.md#yarn에서-실행)
 3. **배포**는 배치 결과와 그 배치에 사용한 `sources.csv`를 `service-01`의 `/opt/kingsejong/data/index/initial`과 `/opt/kingsejong/data/fonts/sources.csv`에 함께 반영하는 방식입니다. [배포 경로](./server-deployment.md#프로젝트-코드와-폰트-배포)
 4. **검색**은 요청마다 로컬 CSV와 Parquet을 읽습니다. 입력한 글자의 벡터를 평균제곱거리로 비교해 서체 가족별로 가장 가까운 스타일을 고르고, 최대 3개 후보의 미리보기를 저장된 벡터에서 PNG로 만듭니다. [검색 API와 응답](./local-font-search.md#api)

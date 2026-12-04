@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from urllib.parse import quote
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
@@ -44,6 +44,14 @@ def snapshot(output):
         for path in output.rglob("*")
         if path.is_file() and path.name != ".crawl.lock"
     }
+
+
+def make_zip(entries):
+    buffer = BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        for path, payload in entries.items():
+            archive.writestr(path, payload)
+    return buffer.getvalue()
 
 
 class CollectorTests(unittest.TestCase):
@@ -231,6 +239,77 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(self.run_download(output, source), (0, ""))
         self.assertEqual(self.requests, [])
         self.assertEqual(snapshot(output), before)
+
+    def test_nested_zip_uses_the_nearest_license_and_ignores_metadata_files(self):
+        source = replace(self.regular, download_url="https://fonts.example/nested.zip")
+        inner = make_zip({"deep/TTF/bold.ttf": self.bold_bytes})
+        outer = make_zip({
+            "release/OFL.txt": b"Release license",
+            "release/fonts.zip": inner,
+            "release/regular/font.ttf": self.regular_bytes,
+            "release/regular/LICENSE.txt": b"Regular license",
+            "release/__MACOSX/._font.ttf": b"Apple metadata",
+            "release/regular/._extra.ttf": b"Apple metadata",
+            "../unrelated.ttf": b"Unsafe path",
+        })
+        self.responses[source.download_url] = (outer, "application/zip")
+        output = self.root / "nested"
+        self.assertEqual(self.run_download(output, source), (0, ""))
+        _, rows = collector.read_catalog(output / "sources.csv")
+        self.assertEqual({row["style"] for row in rows}, {"Bold", "Regular"})
+        for row in rows:
+            license_path = output / row["license_file"]
+            expected = b"Release license" if row["style"] == "Bold" else b"Regular license"
+            self.assertEqual([path.read_bytes() for path in license_path.parent.glob("licenses/*")], [expected])
+            self.assertIn("Archive license files", license_path.read_text(encoding="utf-8"))
+            self.assertTrue((output / "registrations" / f"{row['sha256']}.json").is_file())
+
+    def test_legacy_korean_archive_names_are_decoded(self):
+        name = "배포판/라이선스.txt"
+        entry = ZipInfo(name.encode("cp949").decode("cp437"))
+        self.assertEqual(collector.archive_member_path(entry).as_posix(), name)
+
+    def test_broken_archive_member_does_not_stop_later_fonts(self):
+        source = replace(self.regular, download_url="https://fonts.example/partial.zip")
+        self.responses[source.download_url] = (make_zip({
+            "a-broken.ttf": b"Broken font",
+            "b-broken.zip": b"Broken ZIP",
+            "c-regular.ttf": self.regular_bytes,
+        }), "application/zip")
+        output = self.root / "partial"
+        code, errors = self.run_download(output, source)
+        self.assertEqual(code, 1)
+        self.assertIn("a-broken.ttf", errors)
+        self.assertIn("b-broken.zip", errors)
+        _, rows = collector.read_catalog(output / "sources.csv")
+        self.assertEqual([row["style"] for row in rows], ["Regular"])
+        state = json.loads((output / "crawl_state.json").read_bytes())
+        self.assertEqual(state[source.download_url]["status"], "failed")
+
+    def test_zip_uses_ttf_first_and_resumes_after_hitting_the_limit(self):
+        source = replace(self.regular, download_url="https://fonts.example/limited.zip")
+        self.responses[source.download_url] = (make_zip({
+            "a-other-format.otf": self.bold_bytes,
+            "b-regular.ttf": self.regular_bytes,
+            "c-bold.ttf": self.bold_bytes,
+        }), "application/zip")
+        output = self.root / "limited"
+        self.requests = []
+        with (
+            requests.Session() as session,
+            patch.object(requests.Session, "get", autospec=True, side_effect=self.fake_response),
+            patch.object(collector.time, "sleep"),
+            redirect_stdout(StringIO()),
+        ):
+            web = collector.Web(session)
+            self.assertEqual(collector.collect(web, [source], output, 1), 0)
+            _, rows = collector.read_catalog(output / "sources.csv")
+            self.assertEqual([row["style"] for row in rows], ["Regular"])
+            state = json.loads((output / "crawl_state.json").read_bytes())
+            self.assertEqual(state[source.download_url]["status"], "pending")
+            self.assertEqual(collector.collect(web, [], output, 1), 0)
+            _, rows = collector.read_catalog(output / "sources.csv")
+            self.assertEqual([row["style"] for row in rows], ["Regular", "Bold"])
 
     def test_zip_accepts_variable_family_suffix_only_for_a_variable_font(self):
         source = replace(self.regular, download_url="https://fonts.example/variable.zip")
