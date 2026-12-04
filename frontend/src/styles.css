@@ -480,6 +480,26 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   white-space: nowrap;
 }
 
+.glyph-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.glyph-form label { font-size: .875rem; font-weight: 750; }
+.glyph-form input {
+  min-width: 0;
+  width: 5rem;
+  padding: 6px 8px;
+  border: 1px solid #75816c;
+  border-radius: 7px;
+  background: #fff;
+  color: #22281e;
+  font: inherit;
+}
+.glyph-form button:disabled { opacity: .55; cursor: default; }
+
 .screen-reader-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @keyframes arrive { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }

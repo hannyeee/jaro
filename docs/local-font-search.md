@@ -15,11 +15,11 @@ npm ci
 npm run dev
 ```
 
-Vite가 출력한 주소에서 배경이 단순한 `가` 한 글자 캡처를 올리면 비슷한 서체 가족의 후보를 최대 3개 표시합니다. 각 후보에는 실제 색인에서 만든 글자 미리보기와 공식 배포처 링크가 있습니다.
+Vite가 출력한 주소에서 배경이 단순한 한글 한 글자 캡처를 올리고, 이미지 속 글자를 입력한 뒤 **글꼴 검색**을 누릅니다. 닮은 서체 가족을 최대 3개 표시합니다. 각 후보에는 입력한 글자의 미리보기와 공식 배포처 링크가 있습니다. 기본 배치는 [음절 34개](../batch/common_glyphs.txt)를 색인합니다.
 
 ## API
 
-`POST /api/search`에 `multipart/form-data`로 `image` 파일과 `glyph` 값을 전달합니다. `glyph`의 기본값은 `가`입니다. PNG, JPG, WebP 단일 이미지를 받으며 최대 10 MiB, 2,500만 픽셀까지 지원합니다.
+`POST /api/search`에 `multipart/form-data`로 `image` 파일과 `glyph` 값을 전달합니다. `glyph`에 인덱스에 포함된 한글 음절 한 글자를 전달합니다. API에서 생략할 때의 기본값은 `가`입니다. PNG, JPG, WebP 단일 이미지를 받으며 최대 10 MiB, 2,500만 픽셀까지 지원합니다.
 
 응답은 `glyph`와 `candidates`입니다. 후보는 `font_id`, `family`, `style`, `rank`, `distance`, `preview_url`, `source_url`을 포함합니다. `distance`는 32×32 픽셀의 평균제곱거리이며 작을수록 가깝습니다. `preview_url`은 PNG 데이터 URL입니다.
 
@@ -32,5 +32,5 @@ Vite가 출력한 주소에서 배경이 단순한 `가` 한 글자 캡처를 �
 | 503 | 로컬 인덱스나 수집 목록을 읽을 수 없음 |
 
 ```powershell
-curl.exe -F "image=@C:\경로\가.png" http://127.0.0.1:8000/api/search
+curl.exe -F "image=@C:\경로\한.png" --form-string "glyph=한" http://127.0.0.1:8000/api/search
 ```

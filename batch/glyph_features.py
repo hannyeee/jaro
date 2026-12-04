@@ -40,11 +40,27 @@ def normalize_mask(mask: Image.Image) -> list[float] | None:
 def render_feature(font_bytes: bytes, glyph: str) -> list[float] | None:
     """Render an actual cmap entry, skipping fonts without the requested glyph."""
     face = freetype.Face.from_bytes(font_bytes)
+    face.set_pixel_sizes(0, RENDER_SIZE)
+    return render_glyph(face, glyph)
+
+
+def render_glyphs(font_bytes: bytes, glyphs: list[str]):
+    """Open a font once and reuse the face for each indexed syllable."""
+    face = freetype.Face.from_bytes(font_bytes)
+    face.set_pixel_sizes(0, RENDER_SIZE)
+    features = []
+    for glyph in glyphs:
+        feature = render_glyph(face, glyph)
+        if feature is not None:
+            features.append((glyph, feature))
+    return features
+
+
+def render_glyph(face, glyph: str) -> list[float] | None:
     glyph_index = face.get_char_index(ord(glyph))
     if not glyph_index:
         return None
 
-    face.set_pixel_sizes(0, RENDER_SIZE)
     # Some source fonts have broken TrueType hints. Render their outlines directly.
     face.load_glyph(glyph_index, freetype.FT_LOAD_RENDER | freetype.FT_LOAD_NO_HINTING)
     bitmap = face.glyph.bitmap
@@ -58,7 +74,8 @@ def render_feature(font_bytes: bytes, glyph: str) -> list[float] | None:
     return normalize_mask(mask)
 
 
-def render_registration(entry, *, fonts_root, glyph):
+def render_registration(candidate, *, fonts_root):
+    entry, glyphs = candidate
     digest, filename = entry
     root = Path(fonts_root)
     try:
@@ -82,9 +99,9 @@ def render_registration(entry, *, fonts_root, glyph):
     if sha256(raw).hexdigest() != digest:
         return entry, "hash_mismatch", None
     try:
-        feature = render_feature(raw, glyph)
+        features = render_glyphs(raw, glyphs)
     except (freetype.FT_Exception, ValueError):
         return entry, "invalid_font", None
-    if feature is None:
+    if not features:
         return entry, "glyph_missing", None
-    return entry, "indexed", feature
+    return entry, "indexed", features
