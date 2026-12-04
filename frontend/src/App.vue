@@ -1,10 +1,11 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 
 const maxSize = 10 * 1024 * 1024
 const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const sampleGlyph = '가'
 const glyphInput = ref('')
+const ocrStatus = ref('')
 const resultGlyph = ref('')
 const candidates = shallowRef([])
 const searchError = ref("")
@@ -22,14 +23,15 @@ const scanning = ref(false)
 const dismissing = ref(false)
 const dragDepth = ref(0)
 let selectionRequest = 0
+let glyphRevision = 0
 let activeSearch
 let removalAnimation
 
 const showCandidates = computed(() => candidates.value.length > 0 && !scanning.value)
 const resultStatus = computed(() => {
-  if (scanning.value) return ['닮은 글꼴을 찾는 중', '로컬 인덱스에서 글자 모양을 비교하고 있어요.']
+  if (scanning.value) return ['닮은 글꼴을 찾는 중', '글자 모양을 비교하고 있어요.']
   if (searchError.value) return ['검색할 수 없어요', searchError.value]
-  return ['아직 표시할 후보가 없어요', '이미지 속 한글 한 글자를 입력하고 검색해 주세요.']
+  return ['아직 표시할 후보가 없어요', '한글 한 글자 이미지를 올리면 바로 검색해요.']
 })
 
 async function searchFont(file, glyph) {
@@ -41,7 +43,7 @@ async function searchFont(file, glyph) {
   try {
     const form = new FormData()
     form.append('image', file)
-    form.append('glyph', glyph)
+    if (glyph) form.append('glyph', glyph)
     const response = await fetch('/api/search', { method: 'POST', body: form, signal: controller.signal })
     const body = await response.json().catch(() => null)
     if (activeSearch !== controller) return
@@ -86,17 +88,17 @@ function resetSearch() {
   resultGlyph.value = ''
 }
 
-watch(glyphInput, resetSearch)
-
 function searchSelected() {
   const glyph = glyphInput.value.trim().normalize('NFC')
   if (!selection.value) return
-  if (!/^[가-힣]$/u.test(glyph)) {
+  if (glyph && !/^[가-힣]$/u.test(glyph)) {
     resetSearch()
     searchError.value = '이미지 속 한글 한 글자를 입력해 주세요.'
     announcement.value = searchError.value
     return
   }
+  glyphRevision += 1
+  if (!glyph) ocrStatus.value = ''
   searchFont(selection.value.file, glyph)
 }
 
@@ -105,6 +107,25 @@ function setSelection(next) {
   resetSearch()
   if (selection.value) URL.revokeObjectURL(selection.value.src)
   selection.value = next
+  glyphInput.value = ''
+  ocrStatus.value = ''
+}
+
+async function fillDetectedGlyph(file, request) {
+  const revision = glyphRevision
+  const isCurrent = () => request === selectionRequest && selection.value?.file === file
+  ocrStatus.value = '이미지 속 글자를 읽고 있어요.'
+  try {
+    const { recognizeGlyph } = await import('./ocr.js')
+    const detected = await recognizeGlyph(file)
+    if (!isCurrent() || revision !== glyphRevision) return
+    glyphInput.value = detected
+    ocrStatus.value = detected ? '글자를 수정한 뒤 글꼴 검색을 누르면 다시 검색해요.' : ''
+  } catch {
+    if (isCurrent() && revision === glyphRevision) {
+      ocrStatus.value = ''
+    }
+  }
 }
 
 function handleInput(event) {
@@ -113,7 +134,7 @@ function handleInput(event) {
   if (file) selectFile(file)
 }
 
-async function selectFile(file) {
+async function selectFile(file, knownGlyph = '') {
   const request = ++selectionRequest
   cancelRemoval()
   error.value = ''
@@ -152,6 +173,9 @@ async function selectFile(file) {
     detail: `${image.naturalWidth} × ${image.naturalHeight} px`,
     aspectRatio: image.naturalWidth / image.naturalHeight,
   })
+  if (knownGlyph) glyphInput.value = knownGlyph
+  else void fillDetectedGlyph(file, request)
+  void searchFont(file, knownGlyph)
   if (pickerWasFocused) {
     await nextTick()
     replaceButton.value?.focus()
@@ -233,11 +257,9 @@ async function showSample() {
   const blob = await createSampleImage()
   if (request !== selectionRequest || !blob) return
 
-  glyphInput.value = sampleGlyph
   const file = new File([blob], sampleGlyph + '-샘플.png', { type: 'image/png' })
-  await selectFile(file)
+  await selectFile(file, sampleGlyph)
   if (selection.value?.file !== file) return
-  searchSelected()
   uploadTitle.value.focus({ preventScroll: true })
   workspace.value.scrollIntoView({ block: 'nearest' })
 }
@@ -340,13 +362,15 @@ onBeforeUnmount(() => {
         </div>
 
         <form class="glyph-form" @submit.prevent="searchSelected">
-          <label for="search-glyph">이미지 속 글자</label>
+          <label for="search-glyph">이미지 속 글자 (선택)</label>
           <input id="search-glyph" v-model="glyphInput" type="text" placeholder="예: 한"
-                 autocomplete="off" spellcheck="false">
-          <button class="button button-primary" type="submit" :disabled="!selection || scanning || dismissing">
+                 autocomplete="off" spellcheck="false" aria-describedby="ocr-status"
+                 @input="glyphRevision++; ocrStatus = ''">
+          <button class="button button-primary" type="submit" :disabled="!selection || dismissing">
             글꼴 검색
           </button>
         </form>
+        <p id="ocr-status" class="file-hint" aria-live="polite">{{ ocrStatus }}</p>
 
         <p id="file-error" class="file-error" role="alert">{{ error }}</p>
       </section>
