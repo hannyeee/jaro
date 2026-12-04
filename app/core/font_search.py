@@ -3,12 +3,15 @@
 from base64 import b64encode
 import csv
 from io import BytesIO
+import os
 from pathlib import Path
 from statistics import median
 from urllib.parse import urlsplit
 
 from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 import pyarrow.parquet as parquet
+
+from app.core.connect_index import read_connect_rows
 
 from batch.glyph_features import FEATURE_SIZE, FEATURE_VERSION, normalize_mask
 from batch.index_store import index_paths
@@ -79,10 +82,7 @@ def preview_url(feature: list[float]) -> str:
     return "data:image/png;base64," + b64encode(buffer.getvalue()).decode("ascii")
 
 
-def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
-    with (root / "fonts" / "sources.csv").open(encoding="utf-8-sig", newline="") as file:
-        sources = {row["sha256"]: row for row in csv.DictReader(file)}
-
+def read_local_rows(root: Path, glyph: str):
     initial = root / "index" / "initial"
     initial_files = sorted(initial.glob("*.parquet"))
     if not initial_files:
@@ -91,13 +91,22 @@ def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
     shards = initial_files + [
         file for path in paths[1:] for file in sorted(Path(path).glob("*.parquet"))
     ]
-    rows = parquet.read_table(
+    return parquet.read_table(
         shards,
         columns=["font_id", "feature"],
         filters=[("glyph", "=", glyph), ("feature_version", "=", FEATURE_VERSION)],
-    )
+    ).to_pylist()
+
+
+def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
+    with (root / "fonts" / "sources.csv").open(encoding="utf-8-sig", newline="") as file:
+        sources = {row["sha256"]: row for row in csv.DictReader(file)}
+
+    endpoint = os.environ.get("KINGSEJONG_SPARK_CONNECT")
+    rows = (read_connect_rows(endpoint, glyph, FEATURE_VERSION, sources)
+            if endpoint else read_local_rows(root, glyph))
     ranked = []
-    for row in rows.to_pylist():
+    for row in rows:
         vector = row["feature"]
         if len(vector) != len(feature) or any(not 0 <= value <= 1 for value in vector):
             raise ValueError("Invalid index feature")
