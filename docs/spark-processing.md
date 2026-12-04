@@ -1,23 +1,107 @@
 # Spark 배치, 스트리밍, 이미지 검색
 
-| 단계 | 실행 방식 |
-|---|---|
-| 눈누 조회와 Samba 저장 | Python 크롤러를 하루 한 번 실행합니다. HTTP 요청 간격, 라이선스 검증, ZIP 해제, 재시도 상태는 수집기가 담당합니다. |
-| Samba에서 HDFS 원본 저장 | 수신 작업이 폰트와 등록 JSON을 검증하고 해시별 경로에 원본을 저장합니다. 스트리밍 입력으로 넘길 때는 HDFS 원본 저장이 끝난 뒤 등록 이벤트를 별도 HDFS 디렉터리에 발행합니다. |
-| 기존 전체 폰트 색인 | Spark 배치가 확정된 목록 전체를 읽어 초기 Parquet를 만듭니다. 전체 재색인과 특징 버전 변경에도 같은 배치를 사용합니다. |
-| 신규 폰트 색인 | `kingsejong-font-stream`이 HDFS 등록 파일을 15초 주기로 읽습니다. `foreachBatch`에서 SHA-256으로 원본을 확인하고 표준화해 증분 Parquet를 공개합니다. |
-| 서체 정보 저장 | 서체명, 스타일, 배포처, 원본 해시를 색인과 함께 연결합니다. 운영 서버에서는 서체 목록 동기화가 별도로 실행됩니다. |
-| 사용자 이미지 검색 | FastAPI가 이미지 특징을 만들고 Spark Connect를 통해 HDFS의 초기·증분 Parquet를 조회합니다. API가 유사도를 계산해 응답합니다. |
-| 정확도 측정 | 정답이 있는 이미지 묶음을 배치로 평가해 Top-1·Top-3 정확도를 구합니다. 사용자 피드백이 쌓이면 검색 운영 지표를 집계하는 스트림을 추가할 수 있습니다. |
+| 단계 | 언제 | 어디서 | 결과 |
+|---|---|---|---|
+| 초기 전체 색인 | 최초 구축, 전체 재색인, 특징 버전 변경 시 수동 제출 | `master-01`에서 `batch/build_index.py`를 제출하고 YARN 워커가 실행 | 확정된 폰트 목록의 34글자 초기 Parquet 생성. 운영 검색은 HDFS의 `/kingsejong/index/initial-20261204-084239/`를 읽음 |
+| 서체 수집과 Samba 등록 | 매일 한국 시간 오전 9시 또는 사용자가 신규 서체를 등록할 때 | `master-01`의 Python 크롤러 또는 팀원 PC에서 `\\192.168.0.183\kingsejong-ingest`에 등록 | `/srv/kingsejong/ingest`에 폰트, 라이선스, `sources.csv` 행, 등록 JSON 저장 |
+| Samba에서 HDFS로 전달 | 5분마다 | `master-01`의 `/home/test/kingsejong-ingest/ingest.py` | 원본 해시를 확인하고 HDFS에 원본을 먼저 저장한 뒤 등록 JSON 발행 |
+| 신규 폰트 색인 | 15초 간격으로 새 HDFS 등록 확인 | `master-01`의 `kingsejong-font-stream`과 YARN 워커 | 글자를 32×32 회색조 특징으로 변환하고 증분 Parquet 및 체크포인트 커밋 |
+| 검색용 서체 정보 동기화 | 1분마다 | `service-01`의 `/home/test/kingsejong-update-pull/pull.py` | 새 서체의 CSV 행과 완료된 증분 사본을 게시 |
+| 이미지 검색 | 사용자가 `/api/search`에 이미지를 올릴 때 | `service-01`의 FastAPI와 `master-01`의 Spark Connect | Spark Connect가 HDFS 초기·증분 Parquet를 조회하고, FastAPI가 이미지 특징을 비교해 후보를 반환 |
+
+서버 주소는 `master-01`이 `192.168.0.183`, `service-01`이 `192.168.0.182`입니다. YARN 워커는 `worker-01`과 `worker-02`입니다. 초기 인덱스를 다시 만들 때는 기존 HDFS 경로를 덮어쓰지 않는 새 출력 디렉터리를 지정합니다. [초기 배치 제출 명령](./batch-indexing.md#yarn에서-실행)
 
 ## HDFS 증분 스트리밍
 
 1. Samba 수신기가 5분마다 HDFS의 해시별 경로에 원본을 저장합니다. 원본과 메타데이터가 준비되면 같은 HDFS에서 임시 파일을 `/kingsejong/fonts/stream-registrations/<SHA-256>.json`으로 이동해 완성된 등록 JSON만 보이게 합니다.
-2. Structured Streaming은 신규 등록 JSON을 읽습니다. 마이크로배치에서 초기 인덱스와 이미 완료된 증분의 해시를 제외하고 기존 글자 렌더링과 32×32 정규화 코드를 재사용합니다.
+2. 수신기는 초기 목록에 있거나 등록을 이미 발행한 해시를 건너뜁니다. Structured Streaming은 새 JSON을 읽고 기존 글자 렌더링과 32×32 정규화 코드를 재사용합니다. 같은 해시의 완료된 증분이 있으면 다시 쓰지 않습니다.
 3. 해시별 임시 디렉터리에 Parquet를 쓰고 성공 마커를 확인한 뒤 최종 공개 디렉터리로 이동합니다. HDFS 체크포인트와 해시별 출력 경로를 사용해 재시작 시 같은 입력을 안전하게 재처리합니다.
 4. Samba cron은 원본 저장과 등록 발행까지 담당합니다. 스트림은 증분 Parquet가 공개된 뒤 서비스 동기화용 메타데이터를 공개합니다.
 
 `batch/stream_index.py`는 로컬용입니다. 운영에서는 `deploy/ingest_font_registrations.py`가 기존 수신 cron의 `ingest.py`로 실행되고, `batch/stream_hdfs_fonts.py`는 YARN에서 계속 실행합니다. 체크포인트는 HDFS의 `/kingsejong/index/font-stream-checkpoint-v1`에 저장합니다.
+
+## 팀원이 검증하는 순서
+
+### 1. Samba에 신규 폰트 등록
+
+공식 배포처와 라이선스를 확인한 서체를 [수집 목록 예시](../crawl/sources.example.json) 형식으로 준비합니다. 예를 들어 `master-01`의 `test` 계정에서 검토가 끝난 목록을 `~/approved-fonts.json`으로 저장했다면 아래 명령을 실행합니다. 출력 폴더는 Windows의 Samba 공유와 같은 위치입니다. HDFS의 기존 목록을 함께 전달해 재수집 시 중복 등록을 막습니다.
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export HADOOP_CONF_DIR=/etc/hadoop
+
+(
+  set -e
+  baseline=$(mktemp)
+  trap 'rm -f "$baseline"' EXIT
+  /opt/hadoop/bin/hdfs dfs -cat /kingsejong/fonts/sources.csv > "$baseline"
+  runner="$HOME/kingsejong-crawler"
+  "$runner/.venv/bin/python" -B "$runner/collect.py" \
+    --output /srv/kingsejong/ingest download "$HOME/approved-fonts.json" \
+    --baseline "$baseline"
+)
+```
+
+등록이 끝나면 `sources.csv`의 `sha256`을 아래 `FONT_ID`에 넣습니다. 처음 검증에 사용한 Gothic A1이나 Gugi처럼 이미 등록된 폰트는 아래 조회 명령과 이미지 검색부터 다시 확인할 수 있습니다.
+
+### 2. master-01에서 HDFS와 스트리밍 확인
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export HADOOP_CONF_DIR=/etc/hadoop
+hdfs=/opt/hadoop/bin/hdfs
+FONT_ID=c0b1f979979cfc309fb2438fa9464f96173353e0c4842cc7a5919658184ed9d3
+
+systemctl is-active kingsejong-font-stream kingsejong-spark-connect
+grep -F "$FONT_ID" ~/kingsejong-ingest/cron.log
+"$hdfs" dfs -ls "/kingsejong/fonts/collected/$FONT_ID" \
+  "/kingsejong/fonts/stream-registrations/$FONT_ID.json" \
+  "/kingsejong/index/updates/$FONT_ID"
+journalctl -u kingsejong-font-stream --no-pager | grep -F "indexed $FONT_ID"
+"$hdfs" dfs -ls /kingsejong/index/font-stream-checkpoint-v1/commits
+```
+
+Gugi 기준으로 원본 파일, 등록 JSON, `part-*.parquet` 1개와 `_SUCCESS`, `Stream batch 1`의 34개 특징 행을 확인합니다. 재시작 검증 시 권한이 있는 담당자가 `sudo systemctl restart kingsejong-font-stream`을 실행한 뒤 같은 로그에서 `Resuming at batch`를 확인합니다. 체크포인트 디렉터리를 유지해야 이전 처리 위치에서 이어집니다.
+
+### 3. service-01과 실제 이미지 검색 확인
+
+`service-01`의 `test` 계정에서 같은 `FONT_ID`를 지정합니다. 업데이트 로그에 게시 기록이 찍히고 검색 목록에서 해시가 한 번만 나오는지 확인합니다. Gothic A1과 Gugi 둘 다 확인하려면 해시를 바꿔 반복합니다.
+
+```bash
+FONT_ID=c0b1f979979cfc309fb2438fa9464f96173353e0c4842cc7a5919658184ed9d3
+grep -F "$FONT_ID" ~/kingsejong-update-pull/cron.log
+grep -Fc "$FONT_ID" /opt/kingsejong/data/fonts/sources.csv
+systemctl show kingsejong-api -p Environment
+```
+
+팀원 PC에서 해당 폰트 파일을 빈 작업 폴더에 `font.ttf`로 저장합니다. 파일의 SHA-256을 아래 검증 결과와 먼저 대조합니다. Pillow가 설치된 Python 환경에서 아래 PowerShell 명령을 실행하면 검정색 `가` 한 글자를 흰 배경에 렌더링해 실제 검색 API에 올릴 수 있습니다.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\font.ttf
+python -c 'from PIL import Image, ImageDraw, ImageFont; image = Image.new("L", (350, 270), 255); ImageDraw.Draw(image).text((80, 32), chr(44032), font=ImageFont.truetype("font.ttf", 173), fill=0); image.save("ga.png")'
+$response = curl.exe --fail --silent --show-error `
+  -F 'image=@ga.png' --form-string 'glyph=가' `
+  'http://192.168.0.182/api/search'
+($response | ConvertFrom-Json).candidates | Select-Object rank, family, style, font_id
+```
+
+HTTP 200과 응답의 `font_id`를 확인합니다. 같은 이름의 다른 굵기나 파일과 구분하려면 서체명에 더해 원본 SHA-256도 대조합니다. 실제 검색은 HDFS Parquet를 사용하며, 서비스의 로컬 증분 사본은 동기화 확인에 사용할 수 있습니다.
+
+## 운영 검증 결과
+
+2026-12-04 한국 시간 기준입니다. 두 폰트의 `가` 이미지를 각각 올려 검색했고, 모두 HTTP 200과 정확한 폰트 ID를 확인했습니다. [Gothic A1 원본 TTF](https://raw.githubusercontent.com/google/fonts/main/ofl/gothica1/GothicA1-Regular.ttf) · [Gugi 원본 TTF](https://raw.githubusercontent.com/google/fonts/main/ofl/gugi/Gugi-Regular.ttf)
+
+| 폰트 | Samba 등록 | HDFS 원본 저장 | 증분 색인 | 실제 검색 |
+|---|---|---|---|---|
+| Gothic A1 Regular | 22:28:42 | 22:30:15 | 22:30:43, 배치 0, 고유 글자 34개 | `가` 1위 |
+| Gugi Regular | 22:53:55 | 22:55:15 | 22:55:42, 배치 1, 고유 글자 34개 | `가` 1위 |
+
+Gothic A1을 처리한 뒤 스트리밍을 재시작했습니다. 로그에서 기존 HDFS 체크포인트의 `logOffset: 0`을 읽고 **배치 1**부터 시작한 것을 확인했습니다. 배치 1에는 Gugi만 들어갔고, Gothic A1의 기존 Parquet SHA-256은 바뀌지 않았습니다. 서비스에는 각 폰트의 Parquet와 검색 목록 행이 각각 1개씩 있었고, 두 폰트 모두 재검색에서 1위를 유지했습니다.
+
+| 폰트 | 원본 SHA-256 및 검색 `font_id` |
+|---|---|
+| Gothic A1 | `211151bea98098c579610ab1114bb1bfe909057207db561f357b896d076c21ac` |
+| Gugi | `c0b1f979979cfc309fb2438fa9464f96173353e0c4842cc7a5919658184ed9d3` |
 
 ## 검색 API 환경 변수
 
