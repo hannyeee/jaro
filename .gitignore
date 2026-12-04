@@ -8,3 +8,6 @@
 
 # PyCharm
 /.idea/
+
+# Local font binaries, indexes, and captures
+/data/

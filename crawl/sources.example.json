@@ -8,5 +8,16 @@
     "download_url": "https://raw.githubusercontent.com/sawalk/MapleSaemmul/main/assets/font2.ttf",
     "license": "SIL Open Font License 1.1",
     "license_url": "https://raw.githubusercontent.com/sawalk/MapleSaemmul/main/ofl.txt"
+  },
+  {
+    "family": "Wanted Sans",
+    "noonnu_name": "Wanted Sans",
+    "noonnu_url": "https://noonnu.cc/font_page/1269",
+    "manufacturer": "원티드랩",
+    "publisher_url": "https://github.com/wanteddev/wanted-sans",
+    "download_url": "https://github.com/wanteddev/wanted-sans/releases/download/v1.0.3/WantedSans-1.0.3.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/wanteddev/wanted-sans/main/OFL.txt",
+    "expected_font_family": "Wanted Sans"
   }
 ]

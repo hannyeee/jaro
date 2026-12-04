@@ -2,7 +2,9 @@
 
 import argparse
 import csv
+from itertools import chain
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO, StringIO
 import json
@@ -14,6 +16,7 @@ import unicodedata
 from urllib.parse import quote, urlsplit
 from urllib.robotparser import RobotFileParser
 from uuid import uuid4
+from zipfile import BadZipFile, ZipFile, is_zipfile
 
 from bs4 import BeautifulSoup
 from filelock import FileLock
@@ -31,7 +34,9 @@ FIELDS = (
     "family", "style", "noonnu_url", "source_url", "license_url", "font_family",
     "font_subfamily", "hangul_syllables", "license", "file", "license_file",
     "sha256", "publisher_url",
+    "manufacturer", "collected_at", "status",
 )
+MAX_FONT_BYTES = 64 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -182,9 +187,29 @@ def describe_font(raw: bytes):
         family = names.getBestFamilyName()
         style = names.getBestSubFamilyName()
         hangul = sum(0xAC00 <= code <= 0xD7A3 for code in (font.getBestCmap() or {}))
+        variable = "fvar" in font
     if not family or not style or not hangul:
         raise ValueError("Font must have a family, a style and Hangul glyphs")
-    return family, style, hangul, extension
+    return family, style, hangul, extension, variable
+
+
+def font_files(raw: bytes):
+    stream = BytesIO(raw)
+    if not is_zipfile(stream):
+        yield raw, False
+        return
+    with ZipFile(stream) as archive:
+        members = sorted(
+            (entry for entry in archive.infolist() if not entry.is_dir()
+             and not entry.filename.startswith("__MACOSX/")
+             and Path(entry.filename).suffix.lower() in {".ttf", ".otf"}),
+            key=lambda entry: entry.filename,
+        )
+        if not members or sum(entry.file_size for entry in members) > MAX_FONT_BYTES:
+            raise ValueError("ZIP must contain TTF/OTF files within the uncompressed size limit")
+        for entry in members:
+            with archive.open(entry) as font:
+                yield font.read(entry.file_size + 1), True
 
 
 def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False) -> int:
@@ -192,6 +217,8 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
     with FileLock(str(output / ".crawl.lock"), timeout=5):
         catalog = output / "sources.csv"
         fields, rows = read_catalog(catalog)
+        state_path = output / "crawl_state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {}
         for row in rows:
             publish_registration(output, row)
         signatures = {
@@ -203,67 +230,90 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
         existing_pages = {row["noonnu_url"] for row in rows}
         license_cache = {}
         added = failed = 0
-        for source in sources:
+        attempted = set()
+        pending = [
+            Source(**entry["source"]) for entry in state.values()
+            if entry["status"] == "failed" and entry["naver"] == naver
+        ]
+        for source in chain(pending, sources):
             if added >= limit:
                 break
             url = requests.utils.requote_uri(source.download_url)
-            if url in existing_urls or naver and source.noonnu_url in existing_pages:
+            previous = state.get(url, {})
+            if url in attempted or previous.get("status") in {"success", "manual_review"}:
                 continue
+            if not previous and (url in existing_urls or naver and source.noonnu_url in existing_pages):
+                continue
+            attempted.add(url)
+            now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            record = dict(source=source.__dict__, naver=naver, attempted_at=now)
+            # Persist the pending URL before writing rows so interrupted ZIPs can resume.
+            state[url] = dict(record, status="failed", failures=previous.get("failures", 0))
+            write_atomic(state_path, json.dumps(state, ensure_ascii=False).encode("utf-8"))
             try:
                 for source_url in (source.publisher_url, source.license_url, url):
                     approved_url(source_url)
                 web.verify(source)
-                raw, _ = web.get(url, 64 * 1024 * 1024)
-                digest = sha256(raw).hexdigest()
-                family, style, count, extension = describe_font(raw)
-                if source.expected_font_family:
-                    valid_names = {key(source.expected_font_family), key(source.family)}
-                    if key(family) not in valid_names:
-                        raise ValueError(f"Font family does not match {source.family}: {family}")
-                signature = (key(family), key(style))
-                if digest in hashes or signature in signatures:
-                    print(f"Skip duplicate: {family} [{style}]")
-                    continue
-                if source.license_url not in license_cache:
-                    terms = web.license_text(source.license_url)
-                    if naver:
-                        notes, _ = web.get(NAVER_LIST)
-                        page = BeautifulSoup(notes, "html.parser").get_text(" ", strip=True)
-                        section = re.search(r"유의사항\s+(.*?)예고 없이 변동될 수 있습니다\.", page)
-                        if not section:
-                            raise ValueError("Naver distribution terms could not be found")
-                        terms = NAVER_LIST + "\n" + section.group(0) + "\n\n" + terms
-                    license_cache[source.license_url] = terms
-                # A content-derived path is safe across platforms and retries.
-                folder = output / "collected" / digest
-                folder.mkdir(parents=True, exist_ok=True)
-                font_file = folder / ("font" + extension)
-                license_file = folder / "LICENSE.txt"
-                write_atomic(font_file, raw)
-                write_atomic(
-                    license_file,
-                    (source.license_url + "\n\n" + license_cache[source.license_url] + "\n").encode("utf-8"),
-                )
-                row = dict(
-                    family=source.family, style=style, noonnu_url=source.noonnu_url,
-                    source_url=url, license_url=source.license_url, font_family=family,
-                    font_subfamily=style, hangul_syllables=count, license=source.license,
-                    file=font_file.relative_to(output).as_posix(),
-                    license_file=license_file.relative_to(output).as_posix(),
-                    sha256=digest, publisher_url=source.publisher_url,
-                )
-                save_catalog(catalog, fields, [*rows, row])
-                rows.append(row)
-                hashes.add(digest)
-                signatures.add(signature)
-                existing_urls.add(url)
-                existing_pages.add(source.noonnu_url)
-                added += 1
-                publish_registration(output, row)
-                print(f"Added: {source.family} [{style}]")
-            except (requests.RequestException, TTLibError, ValueError, KeyError, OSError) as error:
+                package, _ = web.get(url, MAX_FONT_BYTES)
+                for raw, from_zip in font_files(package):
+                    digest = sha256(raw).hexdigest()
+                    family, style, count, extension, variable = describe_font(raw)
+                    if source.expected_font_family:
+                        valid_names = {key(source.expected_font_family), key(source.family)}
+                        if from_zip and variable:
+                            valid_names.add(key(source.expected_font_family + " Variable"))
+                        if key(family) not in valid_names:
+                            raise ValueError(f"Font family does not match {source.family}: {family}")
+                    signature = (key(family), key(style))
+                    if digest in hashes or signature in signatures:
+                        print(f"Skip duplicate: {family} [{style}]")
+                        continue
+                    if source.license_url not in license_cache:
+                        terms = web.license_text(source.license_url)
+                        if naver:
+                            notes, _ = web.get(NAVER_LIST)
+                            page = BeautifulSoup(notes, "html.parser").get_text(" ", strip=True)
+                            section = re.search(r"유의사항\s+(.*?)예고 없이 변동될 수 있습니다\.", page)
+                            if not section:
+                                raise ValueError("Naver distribution terms could not be found")
+                            terms = NAVER_LIST + "\n" + section.group(0) + "\n\n" + terms
+                        license_cache[source.license_url] = terms
+                    # A content-derived path is safe across platforms and retries.
+                    folder = output / "collected" / digest
+                    folder.mkdir(parents=True, exist_ok=True)
+                    font_file = folder / ("font" + extension)
+                    license_file = folder / "LICENSE.txt"
+                    write_atomic(font_file, raw)
+                    write_atomic(
+                        license_file,
+                        (source.license_url + "\n\n" + license_cache[source.license_url] + "\n").encode("utf-8"),
+                    )
+                    row = dict(
+                        family=source.family, style=style, noonnu_url=source.noonnu_url,
+                        source_url=url, license_url=source.license_url, font_family=family,
+                        font_subfamily=style, hangul_syllables=count, license=source.license,
+                        file=font_file.relative_to(output).as_posix(),
+                        license_file=license_file.relative_to(output).as_posix(),
+                        sha256=digest, publisher_url=source.publisher_url,
+                        manufacturer=source.manufacturer, collected_at=now, status="success",
+                    )
+                    save_catalog(catalog, fields, [*rows, row])
+                    rows.append(row)
+                    hashes.add(digest)
+                    signatures.add(signature)
+                    existing_urls.add(url)
+                    existing_pages.add(source.noonnu_url)
+                    added += 1
+                    publish_registration(output, row)
+                    print(f"Added: {source.family} [{style}]")
+                state[url] = dict(record, status="success", failures=0)
+            except (requests.RequestException, TTLibError, ValueError, KeyError, OSError, BadZipFile, RuntimeError) as error:
                 failed += 1
+                failures = previous.get("failures", 0) + 1
+                status = "manual_review" if failures >= 3 else "failed"
+                state[url] = dict(record, status=status, failures=failures, error=str(error))
                 print(f"{source.family}: {error}", file=sys.stderr)
+            write_atomic(state_path, json.dumps(state, ensure_ascii=False).encode("utf-8"))
         print(f"Added {added}. Total: {len({r['family'] for r in rows})} families, {len(rows)} files.")
         return int(failed > 0)
 
@@ -295,9 +345,26 @@ def main() -> int:
     naver.add_argument("--page", type=int, default=1)
     naver.add_argument("--limit", type=int, default=5)
     commands.add_parser("enqueue", help="Publish missing registrations from the local catalog")
+    reset = commands.add_parser("retry-manual", help="Return a reviewed URL to the retry queue")
+    reset.add_argument("url")
     args = parser.parse_args()
     if getattr(args, "page", 1) < 1 or getattr(args, "limit", 1) < 1:
         parser.error("--page and --limit must be positive")
+    if args.command == "retry-manual":
+        path = args.output / "crawl_state.json"
+        url = requests.utils.requote_uri(args.url)
+        try:
+            with FileLock(str(args.output / ".crawl.lock"), timeout=5):
+                state = json.loads(path.read_text(encoding="utf-8"))
+                if state.get(url, {}).get("status") != "manual_review":
+                    raise ValueError("URL is not awaiting manual review")
+                state[url].update(status="failed", failures=0)
+                state[url].pop("error", None)
+                write_atomic(path, json.dumps(state, ensure_ascii=False).encode("utf-8"))
+            return 0
+        except (OSError, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 1
     if args.command == "enqueue":
         try:
             args.output.mkdir(parents=True, exist_ok=True)
@@ -322,7 +389,7 @@ def main() -> int:
             if not isinstance(data, list):
                 raise ValueError("Manifest must be a JSON array")
             sources = [Source(**entry) for entry in data]
-            return collect(web, sources, args.output, len(sources))
+            return collect(web, sources, args.output, sys.maxsize)
         except (requests.RequestException, OSError, TypeError, ValueError, KeyError) as error:
             print(error, file=sys.stderr)
             return 1
