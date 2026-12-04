@@ -3,11 +3,9 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 
 const maxSize = 10 * 1024 * 1024
 const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
-const candidates = [
-  { name: '바탕', font: 'batang', accuracy: 98 },
-  { name: '나눔명조', font: 'nanum', accuracy: 87 },
-  { name: 'Noto Serif KR', font: 'noto', accuracy: 73 },
-]
+const glyph = "가"
+const candidates = shallowRef([])
+const searchError = ref("")
 
 const imageInput = ref(null)
 const chooseButton = ref(null)
@@ -22,15 +20,48 @@ const scanning = ref(false)
 const dismissing = ref(false)
 const dragDepth = ref(0)
 let selectionRequest = 0
-let scanTimer
+let activeSearch
 let removalAnimation
 
-const showCandidates = computed(() => selection.value?.kind === 'sample' && !scanning.value)
+const showCandidates = computed(() => candidates.value.length > 0 && !scanning.value)
 const resultStatus = computed(() => {
-  if (scanning.value) return ['샘플 이미지 확인 중', '글자 영역을 살펴보고 있어요.']
-  if (selection.value) return ['이미지가 준비됐어요', '글꼴 분석은 백엔드 연결 후 사용할 수 있어요.']
-  return ['아직 표시할 후보가 없어요', '샘플로 글꼴 후보 화면을 체험해 보세요.']
+  if (scanning.value) return ['닮은 글꼴을 찾는 중', '로컬 인덱스에서 글자 모양을 비교하고 있어요.']
+  if (searchError.value) return ['검색할 수 없어요', searchError.value]
+  return ['아직 표시할 후보가 없어요', '‘가’ 한 글자 이미지를 올려 주세요.']
 })
+
+async function searchFont(file) {
+  const controller = new AbortController()
+  activeSearch = controller
+  scanning.value = true
+  announcement.value = '닮은 글꼴을 찾는 중이에요.'
+  try {
+    const form = new FormData()
+    form.append('image', file)
+    form.append('glyph', glyph)
+    const response = await fetch('/api/search', { method: 'POST', body: form, signal: controller.signal })
+    const body = await response.json().catch(() => null)
+    if (activeSearch !== controller) return
+    if (!response.ok) {
+      searchError.value = typeof body?.detail === 'string'
+        ? body.detail
+        : '검색 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'
+      announcement.value = searchError.value
+      return
+    }
+    candidates.value = body.candidates
+    announcement.value = '글꼴 후보 ' + body.candidates.length + '개를 찾았어요.'
+  } catch {
+    if (activeSearch !== controller) return
+    searchError.value = '검색 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'
+    announcement.value = searchError.value
+  } finally {
+    if (activeSearch === controller) {
+      activeSearch = null
+      scanning.value = false
+    }
+  }
+}
 
 function openPicker() {
   imageInput.value.click()
@@ -44,9 +75,12 @@ function cancelRemoval() {
 
 function setSelection(next) {
   cancelRemoval()
-  window.clearTimeout(scanTimer)
+  activeSearch?.abort()
+  activeSearch = null
   scanning.value = false
-  if (selection.value?.kind === 'upload') URL.revokeObjectURL(selection.value.src)
+  candidates.value = []
+  searchError.value = ''
+  if (selection.value) URL.revokeObjectURL(selection.value.src)
   selection.value = next
 }
 
@@ -89,13 +123,12 @@ async function selectFile(file) {
 
   const pickerWasFocused = document.activeElement === chooseButton.value
   setSelection({
-    kind: 'upload',
     src,
     name: file.name,
     detail: `${image.naturalWidth} × ${image.naturalHeight} px`,
     aspectRatio: image.naturalWidth / image.naturalHeight,
   })
-  announcement.value = resultStatus.value.join('. ')
+  searchFont(file)
 
   if (pickerWasFocused) {
     await nextTick()
@@ -169,33 +202,16 @@ function createSampleImage() {
   context.font = '170px "Batang", "AppleMyungjo", "Noto Serif CJK KR", serif'
   context.textAlign = 'center'
   context.textBaseline = 'middle'
-  context.fillText('가나다', canvas.width / 2, canvas.height / 2)
-  return canvas.toDataURL('image/png')
+  context.fillText(glyph, canvas.width / 2, canvas.height / 2)
+  return new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
 }
 
-function showSample() {
-  selectionRequest += 1
-  error.value = ''
-  setSelection({
-    kind: 'sample',
-    src: createSampleImage(),
-    name: '가나다.png',
-    detail: '샘플 이미지 · 960 × 540 px',
-    aspectRatio: 16 / 9,
-  })
+async function showSample() {
+  const request = ++selectionRequest
+  const blob = await createSampleImage()
+  if (request !== selectionRequest || !blob) return
 
-  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (reducedMotion) {
-    announcement.value = '샘플 글꼴 후보 3개가 표시됐어요.'
-  } else {
-    scanning.value = true
-    announcement.value = resultStatus.value[0]
-    scanTimer = window.setTimeout(() => {
-      scanning.value = false
-      announcement.value = '샘플 글꼴 후보 3개가 표시됐어요.'
-    }, 850)
-  }
-
+  await selectFile(new File([blob], glyph + '-샘플.png', { type: 'image/png' }))
   uploadTitle.value.focus({ preventScroll: true })
   workspace.value.scrollIntoView({ block: 'nearest' })
 }
@@ -274,7 +290,7 @@ onBeforeUnmount(() => {
               aria-describedby="file-hint file-error"
               @click="openPicker"
             >파일 선택</button>
-            <p id="file-hint" class="file-hint">JPG, PNG, WebP · 최대 10 MB</p>
+            <p id="file-hint" class="file-hint">‘가’ 한 글자 · JPG, PNG, WebP · 최대 10 MB</p>
           </div>
 
           <div v-else class="file-preview" :class="{ 'is-dismissing': dismissing }">
@@ -303,7 +319,6 @@ onBeforeUnmount(() => {
       <section class="panel results-panel" aria-labelledby="results-title" :aria-busy="scanning">
         <div class="panel-heading">
           <h2 id="results-title">글꼴 후보</h2>
-          <span v-if="showCandidates" class="demo-tag">예시 결과</span>
         </div>
 
         <div v-if="!showCandidates" class="result-status" :class="{ 'is-scanning': scanning }">
@@ -312,11 +327,12 @@ onBeforeUnmount(() => {
           <p class="status-text">{{ resultStatus[1] }}</p>
         </div>
 
-        <ol v-else class="candidate-list" aria-label="샘플 글꼴 후보">
-          <li v-for="(candidate, index) in candidates" :key="candidate.name" class="candidate" :style="{ '--row': index }">
-            <span class="candidate-letter" :class="`candidate-${candidate.font}`" aria-hidden="true">가</span>
-            <div><p>{{ candidate.name }}</p><span>명조</span></div>
-            <div class="candidate-score"><span>정확도</span><strong>{{ candidate.accuracy }}%</strong></div>
+        <ol v-else class="candidate-list" aria-label="검색한 글꼴 후보">
+          <li v-for="(candidate, index) in candidates" :key="candidate.font_id" class="candidate" :style="{ '--row': index }">
+            <img class="candidate-letter" :src="candidate.preview_url" :alt="candidate.family + ' ‘가’ 미리보기'">
+            <div><p>{{ candidate.family }}</p><span>{{ candidate.style }}</span></div>
+            <a class="candidate-source" :href="candidate.source_url" target="_blank" rel="noopener noreferrer"
+               :aria-label="candidate.family + ' 공식 배포처'">배포처 ↗</a>
           </li>
         </ol>
       </section>
