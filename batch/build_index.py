@@ -10,7 +10,7 @@ import sys
 from pyspark import SparkConf
 from pyspark.sql import SparkSession, functions as F, types as T
 
-from glyph_features import FEATURE_VERSION, render_feature
+from glyph_features import FEATURE_VERSION, normalize_glyph, render_feature
 
 
 def read_manifest(path: Path, limit: int | None):
@@ -70,6 +70,16 @@ def build_index(spark: SparkSession, entries, fonts_root: str, glyph: str, outpu
         rendered.unpersist()
 
 
+def spark_session(app_name):
+    builder = SparkSession.builder.appName(app_name)
+    conf = SparkConf()
+    if conf.get("spark.master", "local[2]").startswith("local"):
+        os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
+    if not conf.contains("spark.master"):
+        builder = builder.master("local[2]")
+    return builder.getOrCreate()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=Path("data/fonts/sources.csv"))
@@ -78,25 +88,21 @@ def main():
     parser.add_argument("--output", default="data/index/initial", help="New Parquet directory")
     parser.add_argument("--limit", type=int, help="Use only the first N manifest fonts for a smoke run")
     args = parser.parse_args()
-    if len(args.glyph) != 1 or not "가" <= args.glyph <= "힣":
-        parser.error("--glyph must be one precomposed Hangul syllable (가–힣)")
+    try:
+        glyph = normalize_glyph(args.glyph)
+    except ValueError as error:
+        parser.error(str(error))
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
 
     entries = read_manifest(args.manifest, args.limit)
-    builder = SparkSession.builder.appName("kingsejong-initial-font-index")
-    conf = SparkConf()
-    if conf.get("spark.master", "local[2]").startswith("local"):
-        os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
-    if not conf.contains("spark.master"):
-        builder = builder.master("local[2]")
-    spark = builder.getOrCreate()
+    spark = spark_session("kingsejong-initial-font-index")
     # Each Python UDF input is a whole font file, sometimes several MiB.
     spark.conf.set("spark.sql.execution.python.udf.maxRecordsPerBatch", 1)
     spark.conf.set("spark.sql.files.maxPartitionBytes", 32 * 1024 * 1024)
     try:
-        count = build_index(spark, entries, args.fonts_root, args.glyph, args.output)
-        print(f"Indexed {count}/{len(entries)} fonts for {args.glyph!r}: {args.output}")
+        count = build_index(spark, entries, args.fonts_root, glyph, args.output)
+        print(f"Indexed {count}/{len(entries)} fonts for {glyph!r}: {args.output}")
     finally:
         spark.stop()
 

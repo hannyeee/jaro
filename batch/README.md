@@ -35,3 +35,30 @@ spark-submit --master yarn --deploy-mode client batch/build_index.py \
 | `feature_version` | `gray32-v1` |
 
 폰트에 글자가 없으면 해당 행을 건너뜁니다. 다운로드 파일의 해시가 목록과 다르거나 입력 파일을 읽지 못하면 작업을 실패로 처리합니다. 배치는 처리한 폰트 수를 출력합니다. `glyph_features.py`의 `normalize_mask`는 검색 단계에서도 같은 형태의 글자 마스크를 정규화하는 데 사용할 수 있습니다.
+
+## Spark 스트리밍으로 신규 서체 추가
+
+초기 인덱스를 한 번 만든 뒤 같은 PC에서 스트리밍을 실행합니다. 로컬 Spark의 Java와 Python 설정은 위 실행 방법과 같습니다.
+
+```powershell
+python -m pip install -r batch/requirements.txt
+python batch/stream_index.py
+```
+
+별도 터미널에서 검토한 공식 출처 목록을 크롤러에 전달합니다. 크롤러가 폰트, 라이선스, `sources.csv`를 저장하면 `data/fonts/registrations`에 SHA-256을 키로 하는 등록 JSON을 발행합니다.
+
+```powershell
+python crawl/collect.py download crawl/sources.example.json
+```
+
+예제 서체가 이미 색인돼 있으면 중복으로 기록됩니다. 현재 대기 중인 등록만 처리하고 종료하려면 `python batch/stream_index.py --available-now`를 실행합니다. 등록 JSON을 복구할 때는 `python crawl/collect.py enqueue`로 현재 수집 목록에서 빠진 등록을 다시 발행할 수 있습니다.
+
+스트리밍은 초기 인덱스의 글자와 특징 버전을 그대로 사용합니다. 파일 형식과 내용의 SHA-256을 확인한 뒤 배치와 동일한 함수로 32×32 픽셀 벡터를 만듭니다. 중복 등록, 깨진 입력, 누락 파일, 해시 불일치, 글자 미지원은 `data/index/updates/<커밋 ID>/results.jsonl`에서 상태로 확인할 수 있습니다. 잘못된 등록을 수정하려면 새 파일명으로 등록 이벤트를 발행합니다. 등록 파일에는 `version`(1), `file`(폰트 폴더 기준 상대 경로), `sha256`이 필요합니다.
+
+초기 Parquet와 신규 Parquet를 함께 조회하려면 아래 함수를 사용합니다. 스트리밍은 `data/index/updates`에 완료된 증분을 저장하고, `data/index/stream-checkpoint`에서 진행 지점을 이어갑니다.
+
+```python
+from batch.index_store import read_search_index
+
+index = read_search_index(spark)
+```
