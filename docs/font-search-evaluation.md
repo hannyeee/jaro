@@ -7,7 +7,7 @@ Spark가 같은 원본 TTF·OTF에서 만든 검색 인덱스를 사용합니다
 ```powershell
 python -m pip install -r evaluation/requirements.txt
 python -m playwright install chromium
-python -m evaluation.font_search_accuracy --output data/evaluation/glyph34
+python -m evaluation.font_search_accuracy --output data/evaluation/glyph50
 ```
 
 PC에 설치된 Chrome을 쓰려면 `--chrome <chrome.exe 경로>`를 지정합니다. 기본 데이터 경로는 `data`이며 다른 데이터는 `--data`로 지정합니다. 실행마다 새 출력 경로를 사용합니다.
@@ -20,3 +20,5 @@ PC에 설치된 Chrome을 쓰려면 `--chrome <chrome.exe 경로>`를 지정합�
 - `summary.json`은 전체와 여러 스타일을 가진 가족만의 결과를 기록합니다. `by-family.csv`, `by-family-style.csv`, `by-style.csv`, `by-glyph.csv`, `by-profile.csv`는 그룹별 결과입니다. `predictions.csv`와 `captures/`에서 개별 사례를 확인할 수 있습니다.
 
 세 이미지 조건은 기준선 검증용입니다. 실제 서비스에서 받는 사진, 복잡한 배경, 또는 등록되지 않은 서체의 성능을 측정하려면 별도의 정답 데이터가 필요합니다.
+
+2026년 12월 4일 기준선은 폰트 118개, 가족 101개, 음절 34개의 캡처 12,036건에서 가족 Top-1 72.75%, Top-3 80.47%였습니다. 작은 JPEG에서 가족 Top-1은 28.04%, Top-3는 41.48%였습니다.

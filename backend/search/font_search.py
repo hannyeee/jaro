@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 import pyarrow.parquet as parquet
-from app.core.connect_index import read_connect_rows
+from backend.search.connect_index import read_connect_rows
 
 from batch.glyph_features import FEATURE_SIZE, FEATURE_VERSION, normalize_mask
 from batch.index_store import index_paths

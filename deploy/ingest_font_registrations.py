@@ -10,10 +10,10 @@ import subprocess
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-INBOX = Path('/srv/kingsejong/ingest')
-STATE = Path('/home/test/kingsejong-ingest')
-FONTS = '/kingsejong/fonts'
-EVENTS = f'{FONTS}/stream-registrations'
+INBOX = Path('/srv/jaro')
+STATE = Path('/var/lib/jaro/ingest')
+FONTS = '/jaro/fonts'
+EVENTS = f'{FONTS}/registrations'
 MAX_BYTES = 64 * 1024 * 1024
 
 

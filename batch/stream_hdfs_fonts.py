@@ -10,12 +10,13 @@ from uuid import uuid4
 from build_index import build_index, spark_session
 from glyph_features import load_glyphs
 
-ROOT = 'hdfs://master-01:8020/kingsejong'
+# Spark resolves these paths using the Hadoop configuration's default filesystem.
+ROOT = '/jaro'
 FONTS = f'{ROOT}/fonts'
-EVENTS = f'{FONTS}/stream-registrations'
+EVENTS = f'{FONTS}/registrations'
 UPDATES = f'{ROOT}/index/updates'
-CHECKPOINT = f'{ROOT}/index/font-stream-checkpoint-v1'
-STATE = Path('/home/test/kingsejong-ingest')
+CHECKPOINT = f'{ROOT}/index/checkpoint'
+STATE = Path('/var/lib/jaro/ingest')
 
 
 def publish_metadata(digest, source):
@@ -64,7 +65,7 @@ def process_batch(spark, glyphs, batch, batch_id):
 def main():
     glyphs = load_glyphs(Path(__file__).with_name('common_glyphs.txt'))
     print(f'Streaming index uses {len(glyphs)} Hangul syllables', flush=True)
-    spark = spark_session('kingsejong-new-font-stream')
+    spark = spark_session('jaro-font-stream')
     spark.conf.set('spark.sql.execution.python.udf.maxRecordsPerBatch', 1)
     try:
         registrations = spark.readStream.format('text').option('wholetext', 'true').option(

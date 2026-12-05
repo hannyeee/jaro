@@ -7,7 +7,13 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from pyarrow import ArrowException
 
-from app.core.font_search import CaptureError, MAX_IMAGE_BYTES, UnindexedGlyph, capture_feature, search_font_matches
+from backend.search.font_search import (
+    CaptureError,
+    MAX_IMAGE_BYTES,
+    UnindexedGlyph,
+    capture_feature,
+    search_font_matches,
+)
 from batch.glyph_features import normalize_glyph
 
 router = APIRouter(prefix="/api")

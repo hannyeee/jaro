@@ -1,0 +1,16 @@
+[Unit]
+Description=Jaro FastAPI
+After=network.target
+
+[Service]
+Type=simple
+User=kingsejong
+Group=kingsejong
+WorkingDirectory=/opt/jaro
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/jaro/.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

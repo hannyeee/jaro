@@ -1,0 +1,17 @@
+[Unit]
+Description=Jaro HDFS font Structured Streaming
+After=network-online.target hadoop-namenode.service hadoop-resourcemanager.service
+Wants=network-online.target
+
+[Service]
+User=test
+WorkingDirectory=/opt/jaro
+Environment=JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+Environment=HADOOP_CONF_DIR=/etc/hadoop
+Environment=PYSPARK_PYTHON=/opt/sparkpy/bin/python
+ExecStart=/opt/spark/bin/spark-submit --master yarn --deploy-mode client --driver-memory 512m --executor-memory 1g --executor-cores 1 --num-executors 1 --conf spark.ui.enabled=false /opt/jaro/batch/stream_hdfs_fonts.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

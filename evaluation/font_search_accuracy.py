@@ -12,7 +12,7 @@ import numpy as np
 import pyarrow.parquet as parquet
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
-from app.core.font_search import DATA_ROOT, CaptureError, capture_feature, search_fonts
+from backend.search.font_search import DATA_ROOT, CaptureError, capture_feature, search_fonts
 from batch.glyph_features import FEATURE_VERSION
 from batch.index_store import index_paths
 

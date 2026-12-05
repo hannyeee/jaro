@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
+import sampleImageUrl from './assets/sample-maple-saemmul-ga.png'
 
 const maxSize = 10 * 1024 * 1024
 const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
@@ -286,31 +287,20 @@ async function removeImage() {
   chooseButton.value?.focus()
 }
 
-function createSampleImage() {
-  const canvas = document.createElement('canvas')
-  canvas.width = 960
-  canvas.height = 540
-  const context = canvas.getContext('2d')
-  const background = context.createLinearGradient(0, 0, canvas.width, canvas.height)
-  background.addColorStop(0, '#f0f0dd')
-  background.addColorStop(1, '#e0e9ca')
-  context.fillStyle = background
-  context.fillRect(0, 0, canvas.width, canvas.height)
-
-  context.fillStyle = '#24281d'
-  context.font = '170px "Batang", "AppleMyungjo", "Noto Serif CJK KR", serif'
-  context.textAlign = 'center'
-  context.textBaseline = 'middle'
-  context.fillText(sampleGlyph, canvas.width / 2, canvas.height / 2)
-  return new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-}
-
 async function showSample() {
   const request = ++selectionRequest
-  const blob = await createSampleImage()
-  if (request !== selectionRequest || !blob) return
+  let blob
+  try {
+    const response = await fetch(sampleImageUrl)
+    if (!response.ok) throw new Error('Sample image failed to load')
+    blob = await response.blob()
+  } catch {
+    if (request === selectionRequest) error.value = '체험 이미지를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
+    return
+  }
+  if (request !== selectionRequest) return
 
-  const file = new File([blob], sampleGlyph + '-샘플.png', { type: 'image/png' })
+  const file = new File([blob], '단풍샘물-가.png', { type: 'image/png' })
   await selectFile(file, sampleGlyph)
   if (selection.value?.file !== file) return
   uploadTitle.value.focus({ preventScroll: true })
@@ -343,7 +333,7 @@ onBeforeUnmount(() => {
     <section class="hero" aria-labelledby="hero-title">
       <div class="hero-copy">
         <h1 id="hero-title">이 글꼴, <span>뭐지?</span></h1>
-        <p>사진이나 스크린샷 속 글꼴이 궁금할 때.<br class="desktop-break"> 이미지를 올려 닮은 글꼴을 찾아보세요.</p>
+        <p>사진이나 스크린샷 속 글꼴이 궁금할 때<br class="desktop-break"> 이미지를 올려 닮은 글꼴을 찾아보세요.</p>
       </div>
 
       <div class="hero-art" aria-hidden="true">
