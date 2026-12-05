@@ -1,0 +1,3 @@
+SHELL=/bin/sh
+PATH=/usr/bin:/bin
+15 19 * * * test /bin/sh /opt/jaro/crawl/run-jaro-daily.sh >> /var/lib/jaro/crawl/daily.log 2>&1
