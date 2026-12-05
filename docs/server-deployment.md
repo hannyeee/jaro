@@ -24,6 +24,16 @@ Hadoop은 3.5.0, Spark는 4.1.4를 사용합니다. 기본 파일시스템은 `h
 
 Samba 공유는 등록 JSON을 **파일과 `sources.csv` 저장이 끝난 뒤** 올립니다. 수신기는 SHA-256으로 등록을 구분하고, 스트림은 같은 해시의 `_SUCCESS`가 있으면 Parquet를 다시 쓰지 않습니다. Spark Connect는 `master01`의 `127.0.0.1:15002`에 있고, `service01`에서도 SSH 터널을 통해 로컬 `127.0.0.1:15002`로 접근합니다. 서체 목록 동기화는 별도 제한 키로 완료된 메타데이터만 가져옵니다.
 
+## 마스터 일일 폰트 수집
+
+`master01`의 `/etc/cron.d/jaro-font-crawler`는 UTC 19:15(한국 시간 매일 04:15)에 `test` 계정으로 `/opt/jaro/crawl/run-jaro-daily.sh`를 실행합니다. 실행 로그는 `/var/lib/jaro/crawl/daily.log`에 남습니다.
+
+일일 작업은 눈누에서 `네이버` 검색 결과를 최대 20페이지 확인하고 네이버 공식 목록과 이름·제작사가 일치하는 폰트를 하루 최대 1개 등록합니다. 다른 제작사는 검토한 공식 배포 URL을 수집 목록에 추가하는 방식으로 지원합니다. 수집기가 `/srv/jaro`에 원본과 등록 JSON을 발행하면 기존 5분 수신 타이머와 Structured Streaming이 이어서 처리합니다.
+
+ZIP 내부 폴더와 중첩 ZIP은 수집기에서 탐색합니다. HDFS에는 `collected/<SHA-256>/font.ttf` 또는 `font.otf`로 원본을 저장합니다. Spark는 실제 등록 경로를 사용하고 읽은 파일의 SHA-256을 확인한 뒤 글자 특징을 정규화합니다.
+
+운영 검증에서 cron과 같은 명령을 마스터에서 한 번 실행해 눈누 후보인 나눔손글씨 마고체를 네이버 공식 배포처에서 받았습니다. 정기 수신과 스트리밍이 HDFS 원본 1개, 등록 JSON 1개, 한글 50자 분량의 증분 Parquet 1개를 만들었습니다. 서비스 목록 동기화 뒤 마고체로 만든 `한` 이미지를 첨부하자 운영 웹에서 마고체 Regular가 1위로 나왔습니다.
+
 ## 새 환경에 배치하는 순서
 
 1. 네 VM의 호스트명과 IP를 확인합니다. Hadoop은 `/opt/hadoop/`, Spark는 마스터의 `/opt/spark/`, 워커의 공용 Python 환경은 `/opt/sparkpy/`를 사용합니다. YARN용 JAR는 HDFS `/spark/4.1.4/jars.zip`에 둡니다.

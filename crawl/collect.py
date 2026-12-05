@@ -426,18 +426,22 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False)
         return int(failed > 0)
 
 
-def naver_sources(web: Web, page: int):
+def naver_sources(web: Web, pages):
     official = {key(f["name"]): f for f in json.loads(web.get(NAVER_CATALOG)[0])["all"]}
-    for url, (display_name, creator) in web.discover("네이버", page).items():
-        font = official.get(key(display_name))
-        if creator != "네이버" or not font or urlsplit(font["url"]).hostname != "ssl.pstatic.net":
-            continue
-        yield Source(
-            family=f"나눔손글씨 {font['name']}", noonnu_name=display_name, noonnu_url=url,
-            publisher_url=NAVER_LIST, download_url=font["url"],
-            license="SIL Open Font License 1.1", license_url=NAVER_LICENSE, manufacturer="네이버",
-            expected_font_family=font["name_eng"],
-        )
+    for page in pages:
+        candidates = web.discover("네이버", page)
+        if not candidates:
+            break
+        for url, (display_name, creator) in candidates.items():
+            font = official.get(key(display_name))
+            if creator != "네이버" or not font or urlsplit(font["url"]).hostname != "ssl.pstatic.net":
+                continue
+            yield Source(
+                family=f"나눔손글씨 {font['name']}", noonnu_name=display_name, noonnu_url=url,
+                publisher_url=NAVER_LIST, download_url=font["url"],
+                license="SIL Open Font License 1.1", license_url=NAVER_LICENSE, manufacturer="네이버",
+                expected_font_family=font["name_eng"],
+            )
 
 
 def main() -> int:
@@ -451,13 +455,14 @@ def main() -> int:
     download.add_argument("manifest", type=Path)
     naver = commands.add_parser("collect-naver", help="Match one Noonnu page against Naver's official catalog")
     naver.add_argument("--page", type=int, default=1)
+    naver.add_argument("--pages", type=int, default=1, help="Number of consecutive search pages to scan")
     naver.add_argument("--limit", type=int, default=5)
     commands.add_parser("enqueue", help="Publish missing registrations from the local catalog")
     reset = commands.add_parser("retry-manual", help="Return a reviewed URL to the retry queue")
     reset.add_argument("url")
     args = parser.parse_args()
-    if getattr(args, "page", 1) < 1 or getattr(args, "limit", 1) < 1:
-        parser.error("--page and --limit must be positive")
+    if min(getattr(args, flag, 1) for flag in ("page", "pages", "limit")) < 1:
+        parser.error("--page, --pages and --limit must be positive")
     if args.command == "retry-manual":
         path = args.output / "crawl_state.json"
         url = requests.utils.requote_uri(args.url)
@@ -492,7 +497,8 @@ def main() -> int:
                     print(f"{name}\t{maker}\t{url}")
                 return 0
             if args.command == "collect-naver":
-                return collect(web, naver_sources(web, args.page), args.output, args.limit, naver=True)
+                pages = range(args.page, args.page + args.pages)
+                return collect(web, naver_sources(web, pages), args.output, args.limit, naver=True)
             data = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
             if not isinstance(data, list):
                 raise ValueError("Manifest must be a JSON array")
