@@ -65,20 +65,31 @@ export async function recognizeGlyphs(image) {
     throw error
   })
   const worker = await pendingWorker
-  const scale = Math.min(1, 1800 / Math.max(image.naturalWidth, image.naturalHeight))
+  const isTextStrip = image.naturalWidth >= image.naturalHeight * 4
+  const targetScale = isTextStrip ? Math.max(1, 100 / image.naturalHeight) : 1
+  const scale = Math.min(targetScale, 2400 / Math.max(image.naturalWidth, image.naturalHeight))
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
   canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
   const context = canvas.getContext('2d')
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
-  const { data } = await worker.recognize(canvas, {}, { blocks: true })
-  const symbols = (data.blocks ?? []).flatMap(block => block.paragraphs)
+  const extractSymbols = data => (data.blocks ?? []).flatMap(block => block.paragraphs)
     .flatMap(paragraph => paragraph.lines).flatMap(line => {
       const lineSymbols = line.words.flatMap(word => word.symbols)
         .map(symbol => ({ glyph: symbol.text.trim().normalize('NFC'), box: symbol.bbox }))
         .filter(({ glyph, box }) => /^[가-힣]$/u.test(glyph) && box.x1 > box.x0 && box.y1 > box.y0)
       return repairOverlappingBoxes(lineSymbols, context)
     })
+  const recognize = async mode => {
+    const { data } = await worker.recognize(canvas, { tessedit_pageseg_mode: mode }, { blocks: true })
+    return extractSymbols(data)
+  }
+  let symbols = await recognize(isTextStrip ? PSM.SINGLE_LINE : PSM.SINGLE_BLOCK)
+  if (isTextStrip && symbols.filter(({ glyph }) => indexedGlyphs.has(glyph)).length < 2) {
+    const alternate = await recognize(PSM.SINGLE_BLOCK)
+    if (alternate.filter(({ glyph }) => indexedGlyphs.has(glyph)).length >
+        symbols.filter(({ glyph }) => indexedGlyphs.has(glyph)).length) symbols = alternate
+  }
 
   const manualSymbols = symbols.slice(0, maxSearchGlyphs)
   const indexedSymbols = symbols.filter(({ glyph }) => indexedGlyphs.has(glyph)).slice(0, maxSearchGlyphs)
