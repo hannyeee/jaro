@@ -15,7 +15,7 @@ Hadoop은 3.5.0, Spark는 4.1.4를 사용합니다. 기본 파일시스템은 `h
 
 | 단계 | 실행 위치 및 시점 | 데이터 경로 |
 |---|---|---|
-| 초기 전체 색인 | `master01`에서 수동으로 Spark 배치 제출, YARN 워커에서 50자 색인 | HDFS `/jaro/fonts/sources.csv`, `/jaro/fonts/collected/` → `/jaro/index/initial-20261205-glyph50/` |
+| 초기 전체 색인 | `master01`에서 수동으로 Spark 배치 제출, YARN 워커에서 52자 색인 | HDFS `/jaro/fonts/sources.csv`, `/jaro/fonts/collected/` → `/jaro/index/initial-20261206-glyph52/` |
 | Samba 등록 | 팀원이 공식 폰트·라이선스·목록·등록 JSON을 올릴 때 | `\\192.168.0.183\jaro-ingest` → `master01`의 `/srv/jaro/` |
 | HDFS 수신 | `master01`의 `jaro-font-ingest.timer`, 5분마다 | 원본을 `/jaro/fonts/collected/<SHA-256>/`에 저장한 뒤 `/jaro/fonts/registrations/<SHA-256>.json` 발행 |
 | 신규 색인 | `master01`의 `jaro-font-stream`, 15초 간격 | `/jaro/index/updates/<SHA-256>/`에 완료된 Parquet 공개. 체크포인트는 `/jaro/index/checkpoint/` |
@@ -23,6 +23,8 @@ Hadoop은 3.5.0, Spark는 4.1.4를 사용합니다. 기본 파일시스템은 `h
 | 이미지 검색 | `service01`의 FastAPI에서 검색 요청마다 | Spark Connect가 HDFS 초기·증분 Parquet를 조회. API는 로컬 CSV를 읽어 폰트 이름과 배포처를 연결 |
 
 Samba 공유는 등록 JSON을 **파일과 `sources.csv` 저장이 끝난 뒤** 올립니다. 수신기는 SHA-256으로 등록을 구분하고, 스트림은 같은 해시의 `_SUCCESS`가 있으면 Parquet를 다시 쓰지 않습니다. Spark Connect는 `master01`의 `127.0.0.1:15002`에 있고, `service01`에서도 SSH 터널을 통해 로컬 `127.0.0.1:15002`로 접근합니다. 서체 목록 동기화는 별도 제한 키로 완료된 메타데이터만 가져옵니다.
+
+초기 배치와 증분 스트리밍은 `batch/common_glyphs.txt`의 52자를 사용합니다. 52자 전환 때 초기 색인을 새 경로에 생성하고, 이미 완료된 증분 색인 121개에는 `손·씨` 행만 추가했습니다. 스트리밍은 기존 HDFS 체크포인트를 이어서 사용합니다. `service01`의 Spark Connect 설정은 새 초기 색인 경로를 가리킵니다.
 
 ## 마스터 일일 폰트 수집
 
@@ -61,7 +63,7 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 HADOOP_CONF_DIR=/etc/hadoop
 systemctl is-active hadoop-namenode hadoop-resourcemanager smbd jaro-spark-connect jaro-font-stream
 systemctl list-timers jaro-font-ingest.timer
 /opt/hadoop/bin/yarn node -list -all
-/opt/hadoop/bin/hdfs dfs -ls /jaro/fonts/sources.csv /jaro/index/initial-20261205-glyph50/_SUCCESS
+/opt/hadoop/bin/hdfs dfs -ls /jaro/fonts/sources.csv /jaro/index/initial-20261206-glyph52/_SUCCESS
 journalctl -u jaro-font-ingest.service -u jaro-font-stream -n 30 --no-pager
 ```
 
