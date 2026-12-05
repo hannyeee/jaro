@@ -222,7 +222,7 @@ function setSelection(next) {
   ocrStatus.value = ''
 }
 
-async function analyzeImage(image, file, request) {
+async function analyzeImage(image, file, request, isTextStrip) {
   const revision = glyphRevision
   const isCurrent = () => request === selectionRequest && selection.value?.file === file
   ocrStatus.value = '이미지 속 글자를 읽고 있어요.'
@@ -232,7 +232,7 @@ async function analyzeImage(image, file, request) {
     if (!isCurrent()) return
     glyphRegions = parts
     if (revision !== glyphRevision) return total
-    if (total > 1) {
+    if (total > 1 || isTextStrip) {
       const indexed = parts.filter(part => part.indexed)
       if (indexed.length) {
         ocrStatus.value = `인식한 ${total}글자 중 ${indexed.length}글자를 비교해요.`
@@ -246,7 +246,7 @@ async function analyzeImage(image, file, request) {
     return total
   } catch {
     if (isCurrent() && revision === glyphRevision) {
-      ocrStatus.value = ''
+      ocrStatus.value = isTextStrip ? '이미지에서 비교할 글자를 읽지 못했어요.' : ''
     }
   }
 }
@@ -296,9 +296,10 @@ async function selectFile(file, knownGlyph = '') {
     detail: `${image.naturalWidth} × ${image.naturalHeight} px`,
     aspectRatio: image.naturalWidth / image.naturalHeight,
   })
+  const isTextStrip = image.naturalWidth >= image.naturalHeight * 4
   if (knownGlyph) glyphInput.value = knownGlyph
-  else glyphAnalysis = analyzeImage(image, file, request)
-  void searchParts([{ file, glyph: knownGlyph }])
+  else glyphAnalysis = analyzeImage(image, file, request, isTextStrip)
+  if (knownGlyph || !isTextStrip) void searchParts([{ file, glyph: knownGlyph }])
   if (pickerWasFocused) {
     await nextTick()
     replaceButton.value?.focus()
