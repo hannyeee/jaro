@@ -2,6 +2,7 @@ import { createWorker, OEM, PSM } from 'tesseract.js'
 import workerPath from 'tesseract.js/dist/worker.min.js?url'
 import corePath from 'tesseract.js-core/tesseract-core-lstm.wasm.js?url'
 import commonGlyphs from '../../batch/common_glyphs.txt?raw'
+import { maxSearchGlyphs } from './search-limits.js'
 
 let pendingWorker
 const indexedGlyphs = new Set(commonGlyphs.trim().split(/\s+/u))
@@ -14,6 +15,48 @@ async function startWorker() {
   })
   await worker.setParameters({ tessedit_pageseg_mode: PSM.SINGLE_BLOCK })
   return worker
+}
+
+function repairOverlappingBoxes(symbols, context) {
+  if (!symbols.some((symbol, index) => index > 0 && symbols[index - 1].box.x1 > symbol.box.x0)) return symbols
+  const left = Math.min(...symbols.map(({ box }) => box.x0))
+  const right = Math.max(...symbols.map(({ box }) => box.x1))
+  const top = Math.min(...symbols.map(({ box }) => box.y0))
+  const bottom = Math.max(...symbols.map(({ box }) => box.y1))
+  const width = right - left
+  const height = bottom - top
+  const pixels = context.getImageData(left, top, width, height).data
+  const background = [pixels[0], pixels[1], pixels[2]]
+  const blank = x => {
+    for (let y = 0; y < height; y++) {
+      const offset = (y * width + x - left) * 4
+      if (pixels[offset + 3] > 0 && background.some((channel, i) => Math.abs(channel - pixels[offset + i]) > 60)) return false
+    }
+    return true
+  }
+  const boundaries = [left]
+  for (let index = 1; index < symbols.length; index++) {
+    const previous = symbols[index - 1].box
+    const next = symbols[index].box
+    let boundary = Math.min(right - 1, next.x0)
+    if (previous.x1 <= next.x0) {
+      boundary = Math.floor((previous.x1 + next.x0) / 2)
+    } else {
+      const min = Math.max(boundaries[index - 1] + 2, boundary - Math.round(height * 0.35))
+      for (let x = boundary; x >= min; x--) {
+        if (blank(x)) {
+          boundary = x
+          break
+        }
+      }
+    }
+    if (boundary <= boundaries[index - 1] || boundary >= right) return symbols
+    boundaries.push(boundary)
+  }
+  boundaries.push(right)
+  return symbols.map((symbol, index) => ({
+    ...symbol, box: { x0: boundaries[index], x1: boundaries[index + 1], y0: top, y1: bottom },
+  }))
 }
 
 export async function recognizeGlyphs(image) {
@@ -30,12 +73,14 @@ export async function recognizeGlyphs(image) {
   context.drawImage(image, 0, 0, canvas.width, canvas.height)
   const { data } = await worker.recognize(canvas, {}, { blocks: true })
   const symbols = (data.blocks ?? []).flatMap(block => block.paragraphs)
-    .flatMap(paragraph => paragraph.lines).flatMap(line => line.words)
-    .flatMap(word => word.symbols)
-    .map(symbol => ({ glyph: symbol.text.trim().normalize('NFC'), box: symbol.bbox }))
-    .filter(({ glyph, box }) => /^[가-힣]$/u.test(glyph) && box.x1 > box.x0 && box.y1 > box.y0)
+    .flatMap(paragraph => paragraph.lines).flatMap(line => {
+      const lineSymbols = line.words.flatMap(word => word.symbols)
+        .map(symbol => ({ glyph: symbol.text.trim().normalize('NFC'), box: symbol.bbox }))
+        .filter(({ glyph, box }) => /^[가-힣]$/u.test(glyph) && box.x1 > box.x0 && box.y1 > box.y0)
+      return repairOverlappingBoxes(lineSymbols, context)
+    })
 
-  const parts = await Promise.all(symbols.slice(0, 6).map(async ({ glyph, box }) => {
+  const parts = await Promise.all(symbols.slice(0, maxSearchGlyphs).map(async ({ glyph, box }) => {
     const width = box.x1 - box.x0
     const height = box.y1 - box.y0
     const crop = document.createElement('canvas')

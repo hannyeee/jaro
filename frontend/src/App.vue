@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import sampleImageUrl from './assets/sample-maple-saemmul-ga.png'
+import { maxSearchGlyphs } from './search-limits.js'
 
 const maxSize = 10 * 1024 * 1024
 const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp'])
@@ -144,8 +145,8 @@ async function searchSelected() {
     ocrStatus.value = message
     announcement.value = message
   }
-  if (glyphs.length > 6 || glyphs.some(glyph => !/^[가-힣]$/u.test(glyph))) {
-    report('이미지 속 한글을 최대 6글자까지 입력해 주세요.')
+  if (glyphs.length > maxSearchGlyphs || glyphs.some(glyph => !/^[가-힣]$/u.test(glyph))) {
+    report(`이미지 속 한글을 최대 ${maxSearchGlyphs}글자까지 입력해 주세요.`)
     return
   }
   ocrStatus.value = ''
