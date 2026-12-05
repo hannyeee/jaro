@@ -92,12 +92,15 @@ def prepare(root, glyphs):
 
 
 def rank(feature, glyph_index, sources):
-    """Use the service's MSE, SHA-256 tie-break and one result per family."""
+    """Rank by weighted overlap, then MSE and SHA-256, with one result per family."""
     font_ids, matrix = glyph_index
+    overlaps = np.minimum(matrix, feature).sum(axis=1)
+    unions = np.maximum(matrix, feature).sum(axis=1)
+    similarities = np.divide(overlaps, unions, out=np.zeros_like(overlaps), where=unions > 0)
     distances = np.square(matrix - feature).mean(axis=1)
     families = set()
     top = []
-    for offset in np.argsort(distances, kind="stable"):
+    for offset in np.lexsort((font_ids, distances, -similarities)):
         font_id = font_ids[offset]
         family = sources[font_id]["family"]
         if family in families:

@@ -4,7 +4,7 @@ import logging
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from pyarrow import ArrowException
 
 from backend.search.font_search import (
@@ -25,6 +25,7 @@ class Candidate(BaseModel):
     family: str
     style: str
     rank: int
+    similarity: float = Field(ge=0, le=1, description="Weighted overlap of the glyph masks.")
     distance: float
     preview_url: str
     source_url: str

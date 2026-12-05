@@ -121,16 +121,19 @@ def search_font_matches(feature: list[float], glyph: str | None, root: Path = DA
         parts = urlsplit(link)
         if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
             raise ValueError("Invalid publisher URL in sources.csv")
+        overlap = sum(map(min, feature, vector))
+        union = sum(map(max, feature, vector))
+        similarity = overlap / union if union else 0.0
         distance = sum((sample - indexed) ** 2 for sample, indexed in zip(feature, vector)) / len(vector)
-        ranked.append((distance, row["font_id"], row["glyph"], source, vector))
+        ranked.append((similarity, distance, row["font_id"], row["glyph"], source, vector))
 
     if not ranked:
         raise UnindexedGlyph(glyph)
-    ranked.sort(key=lambda row: row[:3])
-    selected_glyph = glyph if glyph is not None else ranked[0][2]
+    ranked.sort(key=lambda row: (-row[0], row[1], row[2], row[3]))
+    selected_glyph = glyph if glyph is not None else ranked[0][3]
     families = set()
     results = []
-    for distance, font_id, indexed_glyph, source, vector in ranked:
+    for similarity, distance, font_id, indexed_glyph, source, vector in ranked:
         if indexed_glyph != selected_glyph:
             continue
         family = source["family"]
@@ -139,7 +142,8 @@ def search_font_matches(feature: list[float], glyph: str | None, root: Path = DA
         families.add(family)
         results.append(dict(
             font_id=font_id, family=family, style=source["style"], rank=len(results) + 1,
-            distance=distance, preview_url=preview_url(vector), source_url=source["publisher_url"],
+            similarity=similarity, distance=distance,
+            preview_url=preview_url(vector), source_url=source["publisher_url"],
         ))
         if len(results) == 3:
             break

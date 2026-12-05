@@ -53,32 +53,44 @@ async function requestFont({ file, glyph }, signal) {
 }
 
 function combineCandidates(results) {
+  const hasOverlapScores = results.every(result =>
+    result.candidates.every(candidate => Number.isFinite(candidate.similarity)))
   const byFont = new Map()
   for (const result of results) {
     for (const candidate of result.candidates) {
+      const score = hasOverlapScores ? candidate.similarity : 1 / candidate.rank
       const existing = byFont.get(candidate.font_id)
       if (existing) {
         existing.matches += 1
-        existing.score += 1 / candidate.rank
+        existing.score += score
         existing.distance += candidate.distance
       } else {
-        byFont.set(candidate.font_id, { ...candidate, glyph: result.glyph, matches: 1, score: 1 / candidate.rank })
+        byFont.set(candidate.font_id, { ...candidate, glyph: result.glyph, matches: 1, score })
       }
     }
   }
+  const ranked = [...byFont.values()].map(candidate => ({
+    ...candidate,
+    similarity: hasOverlapScores ? candidate.score / results.length : undefined,
+    distance: candidate.distance / candidate.matches,
+  }))
+  ranked.sort((a, b) => {
+    const order = hasOverlapScores
+      ? b.similarity - a.similarity || a.distance - b.distance
+      : b.matches - a.matches || b.score - a.score
+    return order || a.font_id.localeCompare(b.font_id)
+  })
   const families = new Set()
-  return [...byFont.values()].sort((a, b) => b.matches - a.matches || b.score - a.score
-    || a.font_id.localeCompare(b.font_id)).filter(candidate => {
+  return ranked.filter(candidate => {
     if (families.has(candidate.family)) return false
     families.add(candidate.family)
     return true
-  }).slice(0, 3).map((candidate, index) => ({
-    ...candidate, rank: index + 1, distance: candidate.distance / candidate.matches,
-  }))
+  }).slice(0, 3).map((candidate, index) => ({ ...candidate, rank: index + 1 }))
 }
 
-function shapeSimilarity(distance) {
-  return `${Math.round(100 * (1 - Math.sqrt(Math.min(1, Math.max(0, distance)))))}%`
+function shapeSimilarity({ similarity, distance }) {
+  const score = similarity ?? 1 - Math.sqrt(Math.min(1, Math.max(0, distance)))
+  return `${(score * 100).toFixed(1)}%`
 }
 
 async function searchParts(parts, combined = false) {
@@ -456,7 +468,7 @@ onBeforeUnmount(() => {
         <ol v-else class="candidate-list" aria-label="검색한 글꼴 후보">
           <li v-for="(candidate, index) in candidates" :key="candidate.font_id" class="candidate" :style="{ '--row': index }">
             <img class="candidate-letter" :src="candidate.preview_url" :alt="candidate.family + ' ‘' + (candidate.glyph || resultGlyph) + '’ 미리보기'">
-            <div><p>{{ candidate.family }}</p><span>{{ candidate.style }} · 모양 유사도 {{ shapeSimilarity(candidate.distance) }}<template v-if="candidate.matches"> · {{ candidate.matches }}글자 비교</template></span></div>
+            <div><p>{{ candidate.family }}</p><span>{{ candidate.style }} · 모양 유사도 {{ shapeSimilarity(candidate) }}<template v-if="candidate.matches"> · {{ candidate.matches }}글자 비교</template></span></div>
             <a class="candidate-source" :href="candidate.source_url" target="_blank" rel="noopener noreferrer"
                :aria-label="candidate.family + ' 공식 배포처'">배포처 ↗</a>
           </li>
