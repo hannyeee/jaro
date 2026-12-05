@@ -10,7 +10,7 @@ import sys
 from pyspark import SparkConf
 from pyspark.sql import SparkSession, functions as F, types as T
 
-from glyph_features import FEATURE_VERSION, normalize_glyph, render_glyphs
+from glyph_features import FEATURE_VERSION, load_glyphs, normalize_glyph, render_glyphs
 
 
 def read_manifest(path: Path, limit: int | None):
@@ -103,9 +103,7 @@ def main():
             glyphs = [normalize_glyph(args.glyph)]
         else:
             path = args.glyphs_file or Path(__file__).with_name("common_glyphs.txt")
-            glyphs = list(dict.fromkeys(map(normalize_glyph, path.read_text(encoding="utf-8-sig").split())))
-            if not glyphs:
-                raise ValueError("The glyph list is empty")
+            glyphs = load_glyphs(path)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if args.limit is not None and args.limit < 1:

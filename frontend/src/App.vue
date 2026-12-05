@@ -26,40 +26,78 @@ let selectionRequest = 0
 let glyphRevision = 0
 let activeSearch
 let removalAnimation
+let glyphRegions = []
 
 const showCandidates = computed(() => candidates.value.length > 0 && !scanning.value)
 const resultStatus = computed(() => {
   if (scanning.value) return ['닮은 글꼴을 찾는 중', '글자 모양을 비교하고 있어요.']
   if (searchError.value) return ['검색할 수 없어요', searchError.value]
-  return ['아직 표시할 후보가 없어요', '한글 한 글자 이미지를 올리면 바로 검색해요.']
+  return ['아직 표시할 후보가 없어요', '한글이 담긴 이미지를 올리면 바로 검색해요.']
 })
 
-async function searchFont(file, glyph) {
+async function requestFont({ file, glyph }, signal) {
+  const form = new FormData()
+  form.append('image', file)
+  if (glyph) form.append('glyph', glyph)
+  const response = await fetch('/api/search', { method: 'POST', body: form, signal })
+  const body = await response.json().catch(() => null)
+  if (!response.ok) {
+    const error = new Error(typeof body?.detail === 'string' ? body.detail : '글꼴 검색에 실패했어요.')
+    error.status = response.status
+    throw error
+  }
+  return body
+}
+
+function combineCandidates(results) {
+  const byFont = new Map()
+  for (const result of results) {
+    for (const candidate of result.candidates) {
+      const existing = byFont.get(candidate.font_id)
+      if (existing) {
+        existing.matches += 1
+        existing.score += 1 / candidate.rank
+      } else {
+        byFont.set(candidate.font_id, { ...candidate, glyph: result.glyph, matches: 1, score: 1 / candidate.rank })
+      }
+    }
+  }
+  const families = new Set()
+  return [...byFont.values()].sort((a, b) => b.matches - a.matches || b.score - a.score
+    || a.font_id.localeCompare(b.font_id)).filter(candidate => {
+    if (families.has(candidate.family)) return false
+    families.add(candidate.family)
+    return true
+  }).slice(0, 3).map((candidate, index) => ({ ...candidate, rank: index + 1 }))
+}
+
+async function searchParts(parts, combined = false) {
   resetSearch()
   const controller = new AbortController()
   activeSearch = controller
   scanning.value = true
   announcement.value = '닮은 글꼴을 찾는 중이에요.'
   try {
-    const form = new FormData()
-    form.append('image', file)
-    if (glyph) form.append('glyph', glyph)
-    const response = await fetch('/api/search', { method: 'POST', body: form, signal: controller.signal })
-    const body = await response.json().catch(() => null)
-    if (activeSearch !== controller) return
-    if (!response.ok) {
-      searchError.value = typeof body?.detail === 'string'
-        ? body.detail
-        : '검색 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'
-      announcement.value = searchError.value
-      return
+    const results = []
+    let rejectedCrop
+    for (const part of parts) {
+      try {
+        results.push(await requestFont(part, controller.signal))
+      } catch (error) {
+        if (!combined || error.status !== 422) throw error
+        rejectedCrop = error
+      }
     }
-    resultGlyph.value = body.glyph
-    candidates.value = body.candidates
-    announcement.value = '글꼴 후보 ' + body.candidates.length + '개를 찾았어요.'
-  } catch {
     if (activeSearch !== controller) return
-    searchError.value = '검색 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.'
+    if (!results.length) throw rejectedCrop
+    resultGlyph.value = results.map(result => result.glyph).join('')
+    candidates.value = combined ? combineCandidates(results) : results[0].candidates
+    if (rejectedCrop) ocrStatus.value = `비교할 수 있는 ${results.length}글자로 검색했어요.`
+    announcement.value = '글꼴 후보 ' + candidates.value.length + '개를 찾았어요.'
+  } catch (error) {
+    if (activeSearch !== controller) return
+    searchError.value = error instanceof TypeError
+      ? '검색 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.' : error.message
     announcement.value = searchError.value
   } finally {
     if (activeSearch === controller) {
@@ -98,8 +136,10 @@ function searchSelected() {
     return
   }
   glyphRevision += 1
-  if (!glyph) ocrStatus.value = ''
-  searchFont(selection.value.file, glyph)
+  ocrStatus.value = ''
+  if (!glyph && glyphRegions.length) return void searchParts(glyphRegions, glyphRegions.length > 1)
+  const region = glyphRegions.find(part => part.glyph === glyph)
+  void searchParts([region ?? { file: selection.value.file, glyph }])
 }
 
 function setSelection(next) {
@@ -107,20 +147,33 @@ function setSelection(next) {
   resetSearch()
   if (selection.value) URL.revokeObjectURL(selection.value.src)
   selection.value = next
+  glyphRegions = []
   glyphInput.value = ''
   ocrStatus.value = ''
 }
 
-async function fillDetectedGlyph(file, request) {
+async function analyzeImage(image, file, request) {
   const revision = glyphRevision
   const isCurrent = () => request === selectionRequest && selection.value?.file === file
   ocrStatus.value = '이미지 속 글자를 읽고 있어요.'
   try {
-    const { recognizeGlyph } = await import('./ocr.js')
-    const detected = await recognizeGlyph(file)
+    const { recognizeGlyphs } = await import('./ocr.js')
+    const { parts, total } = await recognizeGlyphs(image)
     if (!isCurrent() || revision !== glyphRevision) return
-    glyphInput.value = detected
-    ocrStatus.value = detected ? '글자를 수정한 뒤 글꼴 검색을 누르면 다시 검색해요.' : ''
+    if (total > 1) {
+      glyphRegions = parts
+      if (!parts.length) {
+        resetSearch()
+        searchError.value = '인식한 글자가 검색 목록에 없어요. 다른 글자가 보이도록 이미지를 잘라 주세요.'
+        ocrStatus.value = ''
+        return
+      }
+      ocrStatus.value = `인식한 ${total}글자 중 ${parts.length}글자를 비교해요.`
+      void searchParts(parts, true)
+    } else {
+      glyphInput.value = parts[0]?.glyph ?? ''
+      ocrStatus.value = glyphInput.value ? '글자를 수정한 뒤 글꼴 검색을 누르면 다시 검색해요.' : ''
+    }
   } catch {
     if (isCurrent() && revision === glyphRevision) {
       ocrStatus.value = ''
@@ -174,8 +227,8 @@ async function selectFile(file, knownGlyph = '') {
     aspectRatio: image.naturalWidth / image.naturalHeight,
   })
   if (knownGlyph) glyphInput.value = knownGlyph
-  else void fillDetectedGlyph(file, request)
-  void searchFont(file, knownGlyph)
+  else void analyzeImage(image, file, request)
+  void searchParts([{ file, glyph: knownGlyph }])
   if (pickerWasFocused) {
     await nextTick()
     replaceButton.value?.focus()
@@ -338,7 +391,7 @@ onBeforeUnmount(() => {
               aria-describedby="file-hint file-error"
               @click="openPicker"
             >파일 선택</button>
-            <p id="file-hint" class="file-hint">한글 한 글자 · JPG, PNG, WebP · 최대 10 MB</p>
+            <p id="file-hint" class="file-hint">한글 이미지 · JPG, PNG, WebP · 최대 10 MB</p>
           </div>
 
           <div v-else class="file-preview" :class="{ 'is-dismissing': dismissing }">
@@ -388,8 +441,8 @@ onBeforeUnmount(() => {
 
         <ol v-else class="candidate-list" aria-label="검색한 글꼴 후보">
           <li v-for="(candidate, index) in candidates" :key="candidate.font_id" class="candidate" :style="{ '--row': index }">
-            <img class="candidate-letter" :src="candidate.preview_url" :alt="candidate.family + ' ‘' + resultGlyph + '’ 미리보기'">
-            <div><p>{{ candidate.family }}</p><span>{{ candidate.style }}</span></div>
+            <img class="candidate-letter" :src="candidate.preview_url" :alt="candidate.family + ' ‘' + (candidate.glyph || resultGlyph) + '’ 미리보기'">
+            <div><p>{{ candidate.family }}</p><span>{{ candidate.style }}<template v-if="candidate.matches"> · {{ candidate.matches }}글자 일치</template></span></div>
             <a class="candidate-source" :href="candidate.source_url" target="_blank" rel="noopener noreferrer"
                :aria-label="candidate.family + ' 공식 배포처'">배포처 ↗</a>
           </li>
