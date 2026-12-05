@@ -32,7 +32,9 @@ def read_connect_rows(endpoint, glyph, feature_version, published_font_ids):
             else:
                 frame = frame.unionByName(incremental)
         frame = frame.where(sql.col("feature_version") == feature_version)
-        if glyph is not None:
+        if isinstance(glyph, list):
+            frame = frame.where(sql.col("glyph").isin(*glyph))
+        elif glyph is not None:
             frame = frame.where(sql.col("glyph") == glyph)
         # The service catalog is published independently of HDFS features.
         return frame.where(sql.col("font_id").isin(*published_font_ids)).select(

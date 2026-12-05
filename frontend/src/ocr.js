@@ -80,7 +80,11 @@ export async function recognizeGlyphs(image) {
       return repairOverlappingBoxes(lineSymbols, context)
     })
 
-  const parts = await Promise.all(symbols.slice(0, maxSearchGlyphs).map(async ({ glyph, box }) => {
+  const manualSymbols = symbols.slice(0, maxSearchGlyphs)
+  const indexedSymbols = symbols.filter(({ glyph }) => indexedGlyphs.has(glyph)).slice(0, maxSearchGlyphs)
+  // Keep the original regions for corrections and include supported letters later in the image.
+  const searchSymbols = [...new Set([...manualSymbols, ...indexedSymbols])]
+  const parts = await Promise.all(searchSymbols.map(async ({ glyph, box }) => {
     const width = box.x1 - box.x0
     const height = box.y1 - box.y0
     const crop = document.createElement('canvas')

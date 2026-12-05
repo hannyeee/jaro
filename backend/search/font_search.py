@@ -1,6 +1,7 @@
 """Search the local Spark index using the same grayscale mask normalization."""
 
 from base64 import b64encode
+from collections import defaultdict
 import csv
 from io import BytesIO
 import os
@@ -95,7 +96,9 @@ def read_local_rows(root, glyph):
         file for path in paths[1:] for file in sorted(Path(path).glob("*.parquet"))
     ]
     filters = [("feature_version", "=", FEATURE_VERSION)]
-    if glyph is not None:
+    if isinstance(glyph, list):
+        filters.append(("glyph", "in", glyph))
+    elif glyph is not None:
         filters.append(("glyph", "=", glyph))
     rows = parquet.read_table(
         shards,
@@ -105,27 +108,41 @@ def read_local_rows(root, glyph):
     return rows.to_pylist()
 
 
-def search_font_matches(feature: list[float], glyph: str | None, root: Path = DATA_ROOT):
+def search_data(root: Path, glyph: str | list[str] | None):
     with (root / "fonts" / "sources.csv").open(encoding="utf-8-sig", newline="") as file:
         sources = {row["sha256"]: row for row in csv.DictReader(file)}
     endpoint = os.environ.get("KINGSEJONG_SPARK_CONNECT")
     rows = (read_connect_rows(endpoint, glyph, FEATURE_VERSION, sources)
             if endpoint else read_local_rows(root, glyph))
+    return sources, rows
+
+
+def compare_masks(feature, vector):
+    if len(vector) != len(feature) or any(not 0 <= value <= 1 for value in vector):
+        raise ValueError("Invalid index feature")
+    overlap = sum(map(min, feature, vector))
+    union = sum(map(max, feature, vector))
+    similarity = overlap / union if union else 0.0
+    distance = sum((sample - indexed) ** 2 for sample, indexed in zip(feature, vector)) / len(vector)
+    return similarity, distance
+
+
+def publisher_url(source):
+    link = source["publisher_url"]
+    parts = urlsplit(link)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        raise ValueError("Invalid publisher URL in sources.csv")
+    return link
+
+
+def search_font_matches(feature: list[float], glyph: str | None, root: Path = DATA_ROOT):
+    sources, rows = search_data(root, glyph)
     ranked = []
     for row in rows:
         vector = row["feature"]
-        if len(vector) != len(feature) or any(not 0 <= value <= 1 for value in vector):
-            raise ValueError("Invalid index feature")
         source = sources[row["font_id"]]
-        link = source["publisher_url"]
-        parts = urlsplit(link)
-        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
-            raise ValueError("Invalid publisher URL in sources.csv")
-        overlap = sum(map(min, feature, vector))
-        union = sum(map(max, feature, vector))
-        similarity = overlap / union if union else 0.0
-        distance = sum((sample - indexed) ** 2 for sample, indexed in zip(feature, vector)) / len(vector)
-        ranked.append((similarity, distance, row["font_id"], row["glyph"], source, vector))
+        similarity, distance = compare_masks(feature, vector)
+        ranked.append((similarity, distance, row["font_id"], row["glyph"], source, vector, publisher_url(source)))
 
     if not ranked:
         raise UnindexedGlyph(glyph)
@@ -133,7 +150,7 @@ def search_font_matches(feature: list[float], glyph: str | None, root: Path = DA
     selected_glyph = glyph if glyph is not None else ranked[0][3]
     families = set()
     results = []
-    for similarity, distance, font_id, indexed_glyph, source, vector in ranked:
+    for similarity, distance, font_id, indexed_glyph, source, vector, link in ranked:
         if indexed_glyph != selected_glyph:
             continue
         family = source["family"]
@@ -143,8 +160,52 @@ def search_font_matches(feature: list[float], glyph: str | None, root: Path = DA
         results.append(dict(
             font_id=font_id, family=family, style=source["style"], rank=len(results) + 1,
             similarity=similarity, distance=distance,
-            preview_url=preview_url(vector), source_url=source["publisher_url"],
+            preview_url=preview_url(vector), source_url=link,
         ))
         if len(results) == 3:
             break
     return selected_glyph, results
+
+
+def search_multi_font_matches(captures: list[tuple[str, list[float]]], root: Path = DATA_ROOT):
+    glyphs = list(dict.fromkeys(glyph for glyph, _ in captures))
+    sources, rows = search_data(root, glyphs)
+    indexed = defaultdict(dict)
+    for row in rows:
+        indexed[row["glyph"]].setdefault(row["font_id"], row["feature"])
+
+    comparable = [(glyph, feature) for glyph, feature in captures if glyph in indexed]
+    if not comparable:
+        raise UnindexedGlyph()
+
+    comparisons = defaultdict(list)
+    for glyph, feature in comparable:
+        for font_id, vector in indexed[glyph].items():
+            similarity, distance = compare_masks(feature, vector)
+            comparisons[font_id].append((similarity, distance, glyph, vector))
+
+    total = len(comparable)
+    ranked = []
+    for font_id, scores in comparisons.items():
+        similarity = sum(score[0] for score in scores) / total
+        distance = sum(score[1] for score in scores) / len(scores)
+        best = max(scores, key=lambda score: (score[0], -score[1]))
+        ranked.append((similarity, distance, font_id, len(scores), best))
+    ranked.sort(key=lambda row: (-row[0], row[1], row[2]))
+
+    families = set()
+    results = []
+    for similarity, distance, font_id, compared_glyphs, (_, _, glyph, vector) in ranked:
+        source = sources[font_id]
+        family = source["family"]
+        if family in families:
+            continue
+        families.add(family)
+        results.append(dict(
+            font_id=font_id, family=family, style=source["style"], rank=len(results) + 1,
+            similarity=similarity, distance=distance, glyph=glyph, compared_glyphs=compared_glyphs,
+            preview_url=preview_url(vector), source_url=publisher_url(source),
+        ))
+        if len(results) == 3:
+            break
+    return "".join(glyph for glyph, _ in comparable), total, results

@@ -38,11 +38,8 @@ const resultStatus = computed(() => {
   return ['아직 표시할 후보가 없어요', '한글이 담긴 이미지를 올리면 바로 검색해요.']
 })
 
-async function requestFont({ file, glyph }, signal) {
-  const form = new FormData()
-  form.append('image', file)
-  if (glyph) form.append('glyph', glyph)
-  const response = await fetch('/api/search', { method: 'POST', body: form, signal })
+async function requestSearch(url, form, signal) {
+  const response = await fetch(url, { method: 'POST', body: form, signal })
   const body = await response.json().catch(() => null)
   if (!response.ok) {
     const error = new Error(typeof body?.detail === 'string' ? body.detail : '글꼴 검색에 실패했어요.')
@@ -50,6 +47,22 @@ async function requestFont({ file, glyph }, signal) {
     throw error
   }
   return body
+}
+
+function requestFont({ file, glyph }, signal) {
+  const form = new FormData()
+  form.append('image', file)
+  if (glyph) form.append('glyph', glyph)
+  return requestSearch('/api/search', form, signal)
+}
+
+function requestMultipleFonts(parts, signal) {
+  const form = new FormData()
+  for (const { file, glyph } of parts) {
+    form.append('image', file)
+    form.append('glyph', glyph)
+  }
+  return requestSearch('/api/search/multi', form, signal)
 }
 
 function combineCandidates(results) {
@@ -71,6 +84,7 @@ function combineCandidates(results) {
   }
   const ranked = [...byFont.values()].map(candidate => ({
     ...candidate,
+    comparedGlyphs: results.length,
     similarity: hasOverlapScores ? candidate.score / results.length : undefined,
     distance: candidate.distance / candidate.matches,
   }))
@@ -100,6 +114,26 @@ async function searchParts(parts, combined = false) {
   scanning.value = true
   announcement.value = '닮은 글꼴을 찾는 중이에요.'
   try {
+    if (combined) {
+      let batch
+      try {
+        batch = await requestMultipleFonts(parts, controller.signal)
+      } catch (error) {
+        if (![404, 413].includes(error.status)) throw error
+      }
+      if (batch) {
+        if (activeSearch !== controller) return
+        resultGlyph.value = batch.glyph
+        candidates.value = batch.candidates.map(candidate => ({
+          ...candidate, comparedGlyphs: batch.compared_glyphs,
+        }))
+        if (batch.compared_glyphs < parts.length) {
+          ocrStatus.value = `비교할 수 있는 ${batch.compared_glyphs}글자로 검색했어요.`
+        }
+        announcement.value = '글꼴 후보 ' + candidates.value.length + '개를 찾았어요.'
+        return
+      }
+    }
     const results = []
     let rejectedCrop
     for (const part of parts) {
@@ -442,7 +476,7 @@ onBeforeUnmount(() => {
 
         <form class="glyph-form" @submit.prevent="searchSelected">
           <label for="search-glyph">이미지 속 글자 (선택)</label>
-          <input id="search-glyph" v-model="glyphInput" type="text" placeholder="예: 되 가 한"
+          <input id="search-glyph" v-model="glyphInput" type="text"
                  autocomplete="off" spellcheck="false" aria-describedby="ocr-status"
                  @input="glyphRevision++; ocrStatus = ''">
           <button class="button button-primary" type="submit" :disabled="!selection || dismissing">
@@ -468,7 +502,10 @@ onBeforeUnmount(() => {
         <ol v-else class="candidate-list" aria-label="검색한 글꼴 후보">
           <li v-for="(candidate, index) in candidates" :key="candidate.font_id" class="candidate" :style="{ '--row': index }">
             <img class="candidate-letter" :src="candidate.preview_url" :alt="candidate.family + ' ‘' + (candidate.glyph || resultGlyph) + '’ 미리보기'">
-            <div><p>{{ candidate.family }}</p><span>{{ candidate.style }} · 모양 유사도 {{ shapeSimilarity(candidate) }}<template v-if="candidate.matches"> · {{ candidate.matches }}글자 비교</template></span></div>
+            <div>
+              <p>{{ candidate.family }}</p>
+              <span>{{ candidate.style }} · 모양 유사도 {{ shapeSimilarity(candidate) }}<template v-if="candidate.comparedGlyphs"> · {{ candidate.compared_glyphs ?? candidate.matches }}글자 비교</template></span>
+            </div>
             <a class="candidate-source" :href="candidate.source_url" target="_blank" rel="noopener noreferrer"
                :aria-label="candidate.family + ' 공식 배포처'">배포처 ↗</a>
           </li>
