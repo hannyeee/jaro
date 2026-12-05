@@ -2,14 +2,16 @@
 
 | 단계 | 언제 | 어디서 | 결과 |
 |---|---|---|---|
-| 초기 전체 색인 | 최초 구축, 전체 재색인, 특징 버전 변경 시 수동 제출 | `master-01`에서 `batch/build_index.py`를 제출하고 YARN 워커가 실행 | 확정된 폰트 목록의 34글자 초기 Parquet 생성. 운영 검색은 HDFS의 `/kingsejong/index/initial-20261204-084239/`를 읽음 |
+| 초기 전체 색인 | 최초 구축, 전체 재색인, 특징 버전 변경 시 수동 제출 | `master-01`에서 `batch/build_index.py`를 제출하고 YARN 워커가 실행 | 공통 목록으로 초기 Parquet 생성. 운영 조회 경로는 `kingsejong-api`의 `KINGSEJONG_HDFS_INITIAL`로 확인 |
 | 서체 수집과 Samba 등록 | 매일 한국 시간 오전 9시 또는 사용자가 신규 서체를 등록할 때 | `master-01`의 Python 크롤러 또는 팀원 PC에서 `\\192.168.0.183\kingsejong-ingest`에 등록 | `/srv/kingsejong/ingest`에 폰트, 라이선스, `sources.csv` 행, 등록 JSON 저장 |
 | Samba에서 HDFS로 전달 | 5분마다 | `master-01`의 `/home/test/kingsejong-ingest/ingest.py` | 원본 해시를 확인하고 HDFS에 원본을 먼저 저장한 뒤 등록 JSON 발행 |
 | 신규 폰트 색인 | 15초 간격으로 새 HDFS 등록 확인 | `master-01`의 `kingsejong-font-stream`과 YARN 워커 | 글자를 32×32 회색조 특징으로 변환하고 증분 Parquet 및 체크포인트 커밋 |
 | 검색용 서체 정보 동기화 | 1분마다 | `service-01`의 `/home/test/kingsejong-update-pull/pull.py` | 새 서체의 CSV 행과 완료된 증분 사본을 게시 |
-| 이미지 검색 | 사용자가 `/api/search`에 이미지를 올릴 때 | `service-01`의 FastAPI와 `master-01`의 Spark Connect | Spark Connect가 HDFS 초기·증분 Parquet를 조회하고, FastAPI가 이미지 특징을 비교해 후보를 반환 |
+| 이미지 검색 | 사용자가 이미지 파일을 첨부할 때 | 브라우저, `service-01`의 FastAPI, `master-01`의 Spark Connect | 브라우저가 여러 글자를 인식하면 개별 영역을 검색하고 공통 후보를 종합. Spark Connect는 HDFS 초기·증분 Parquet를 조회하고 FastAPI는 글자별 특징을 비교 |
 
 서버 주소는 `master-01`이 `192.168.0.183`, `service-01`이 `192.168.0.182`입니다. YARN 워커는 `worker-01`과 `worker-02`입니다. 초기 인덱스를 다시 만들 때는 기존 HDFS 경로를 덮어쓰지 않는 새 출력 디렉터리를 지정합니다. [초기 배치 제출 명령](./batch-indexing.md#yarn에서-실행)
+
+초기 배치와 운영 스트리밍 코드는 [공통 음절 50개](../batch/common_glyphs.txt)를 사용합니다. 34자 인덱스를 확장할 때는 이미 등록된 폰트에 추가 16자만 색인합니다. 기존 초기 인덱스와 추가 결과를 새 초기 경로에 함께 공개한 뒤, Spark Connect가 두 결과를 모두 읽을 수 있는지 확인하고 API의 초기 경로를 전환합니다. 기존 증분 파일과 스트리밍 체크포인트는 재사용합니다.
 
 ## HDFS 증분 스트리밍
 
@@ -86,6 +88,8 @@ $response = curl.exe --fail --silent --show-error `
 ```
 
 HTTP 200과 응답의 `font_id`를 확인합니다. 같은 이름의 다른 굵기나 파일과 구분하려면 서체명에 더해 원본 SHA-256도 대조합니다. 실제 검색은 HDFS Parquet를 사용하며, 서비스의 로컬 증분 사본은 동기화 확인에 사용할 수 있습니다.
+
+여러 글자는 브라우저에서 한글 OCR이 찾은 좌표로 자릅니다. 인덱스에 있는 음절을 이미지당 최대 6개 비교하며, 더 많은 글자에서 같은 폰트 파일이 후보에 오른 경우를 우선 표시합니다. 지원 목록에 없는 음절이나 OCR이 읽지 못한 영역은 종합 대상에서 빠집니다. API의 `glyph` 필드는 글자별 검색을 위한 한 음절입니다.
 
 ## 운영 검증 결과
 

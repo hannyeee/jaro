@@ -20,6 +20,13 @@ def normalize_glyph(value: str) -> str:
     return glyph
 
 
+def load_glyphs(path: Path) -> list[str]:
+    glyphs = list(dict.fromkeys(map(normalize_glyph, path.read_text(encoding="utf-8-sig").split())))
+    if not glyphs:
+        raise ValueError("The glyph list is empty")
+    return glyphs
+
+
 def normalize_mask(mask: Image.Image) -> list[float] | None:
     """Normalize a light-on-dark grayscale glyph mask for pixel comparison."""
     if mask.mode != "L":

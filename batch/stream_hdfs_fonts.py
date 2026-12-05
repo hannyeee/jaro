@@ -8,6 +8,7 @@ from tempfile import NamedTemporaryFile
 from uuid import uuid4
 
 from build_index import build_index, spark_session
+from glyph_features import load_glyphs
 
 ROOT = 'hdfs://master-01:8020/kingsejong'
 FONTS = f'{ROOT}/fonts'
@@ -61,7 +62,8 @@ def process_batch(spark, glyphs, batch, batch_id):
 
 
 def main():
-    glyphs = Path(__file__).with_name('common_glyphs.txt').read_text(encoding='utf-8-sig').split()
+    glyphs = load_glyphs(Path(__file__).with_name('common_glyphs.txt'))
+    print(f'Streaming index uses {len(glyphs)} Hangul syllables', flush=True)
     spark = spark_session('kingsejong-new-font-stream')
     spark.conf.set('spark.sql.execution.python.udf.maxRecordsPerBatch', 1)
     try:
