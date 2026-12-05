@@ -33,7 +33,6 @@ let glyphAnalysis
 
 const showCandidates = computed(() => candidates.value.length > 0 && !scanning.value)
 const resultStatus = computed(() => {
-  if (scanning.value) return ['닮은 글꼴을 찾는 중', '글자 모양을 비교하고 있어요.']
   if (searchError.value) return ['검색할 수 없어요', searchError.value]
   return ['아직 표시할 후보가 없어요', '한글이 담긴 이미지를 올리면 바로 검색해요.']
 })
@@ -493,7 +492,20 @@ onBeforeUnmount(() => {
           <h2 id="results-title">글꼴 후보</h2>
         </div>
 
-        <div v-if="!showCandidates" class="result-status" :class="{ 'is-scanning': scanning }">
+        <div v-if="scanning" class="result-status search-loading">
+          <span class="search-writing" aria-hidden="true">
+            <span class="writing-line writing-line-top"></span>
+            <span class="writing-line writing-line-turn"></span>
+            <span class="writing-line writing-line-stem"></span>
+            <span class="writing-line writing-line-arm"></span>
+          </span>
+          <p class="status-title">검색중입니다.</p>
+          <div class="search-dots" aria-hidden="true">
+            <span v-for="dot in 10" :key="dot" :style="{ '--dot-order': dot - 1 }"></span>
+          </div>
+        </div>
+
+        <div v-else-if="!showCandidates" class="result-status">
           <span class="result-icon" aria-hidden="true"><span class="icon icon-scan"></span><span>가</span></span>
           <p class="status-title">{{ resultStatus[0] }}</p>
           <p class="status-text">{{ resultStatus[1] }}</p>
