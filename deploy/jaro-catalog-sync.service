@@ -1,0 +1,8 @@
+[Unit]
+Description=Synchronize committed Jaro font metadata
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=test
+ExecStart=/usr/bin/python3 /opt/jaro/deploy/sync_font_catalog.py

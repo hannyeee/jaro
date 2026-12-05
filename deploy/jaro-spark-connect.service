@@ -1,0 +1,17 @@
+[Unit]
+Description=Jaro Spark Connect
+After=network-online.target hadoop-namenode.service
+Wants=network-online.target
+
+[Service]
+User=test
+Environment=JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+Environment=HADOOP_CONF_DIR=/etc/hadoop
+Environment=SPARK_NO_DAEMONIZE=1
+Environment=SPARK_LOG_DIR=/var/lib/jaro/connect
+ExecStart=/opt/spark/sbin/start-connect-server.sh --master local[2] --conf spark.connect.grpc.binding.address=127.0.0.1 --conf spark.ui.enabled=false
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

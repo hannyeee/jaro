@@ -1,81 +1,82 @@
-# 글자로 서버 구성과 배포 경로
+# 글자로 서버 구성과 배포
 
-2026년 12월 5일에 확인한 VMware 환경입니다. SSH 계정은 `test`이며 각 VM은 Ubuntu Server 24.04.4 LTS를 사용합니다.
+2026-12-05에 확인한 VMware 환경입니다. SSH 계정은 `test`입니다.
 
-| 호스트 이름 | IP | 역할 | vCPU | RAM | 디스크 |
-| --- | --- | --- | ---: | ---: | ---: |
-| `service01` | `192.168.0.182` | Nginx, Vue, FastAPI | 1 | 2 GiB | 30 GiB |
-| `master01` | `192.168.0.183` | HDFS NameNode, YARN ResourceManager, Spark 작업 제출 | 2 | 4 GiB | 30 GiB |
-| `worker01` | `192.168.0.184` | HDFS DataNode, YARN NodeManager, Spark Executor | 4 | 6 GiB | 40 GiB |
-| `worker02` | `192.168.0.185` | HDFS DataNode, YARN NodeManager, Spark Executor | 4 | 6 GiB | 40 GiB |
+| VM | IP | 역할 | vCPU / RAM / 디스크 |
+|---|---|---|---|
+| `service01` | `192.168.0.182` | Nginx, Vue, FastAPI, Spark Connect SSH 터널, 서체 목록 동기화 | 1 / 2 GiB / 30 GiB |
+| `master01` | `192.168.0.183` | HDFS NameNode, YARN ResourceManager, Samba, Spark Connect, Spark 작업 제출 | 2 / 4 GiB / 30 GiB |
+| `worker01` | `192.168.0.184` | HDFS DataNode, YARN NodeManager, Spark Executor | 4 / 6 GiB / 40 GiB |
+| `worker02` | `192.168.0.185` | HDFS DataNode, YARN NodeManager, Spark Executor | 4 / 6 GiB / 40 GiB |
 
-Hadoop과 Spark 설정에도 위 호스트 이름을 사용합니다. HDFS 기본 주소는 `hdfs://master01:8020`입니다.
+Hadoop은 3.5.0, Spark는 4.1.4를 사용합니다. 기본 파일시스템은 `hdfs://master01:8020`이고 HDFS 복제 수는 2입니다. [서비스 웹](http://192.168.0.182/) · [NameNode](http://192.168.0.183:9870/) · [YARN](http://192.168.0.183:8088/)
 
-## 접속 주소
+## 경로와 실행 시점
 
-| 용도 | 주소 |
-| --- | --- |
-| 글자로 웹 | [192.168.0.182](http://192.168.0.182/) |
-| 검색 API | `POST http://192.168.0.182/api/search` |
-| HDFS NameNode UI | [192.168.0.183:9870](http://192.168.0.183:9870/) |
-| YARN ResourceManager UI | [192.168.0.183:8088](http://192.168.0.183:8088/) |
+| 단계 | 실행 위치 및 시점 | 데이터 경로 |
+|---|---|---|
+| 초기 전체 색인 | `master01`에서 수동으로 Spark 배치 제출, YARN 워커에서 50자 색인 | HDFS `/jaro/fonts/sources.csv`, `/jaro/fonts/collected/` → `/jaro/index/initial-20261205-glyph50/` |
+| Samba 등록 | 팀원이 공식 폰트·라이선스·목록·등록 JSON을 올릴 때 | `\\192.168.0.183\jaro-ingest` → `master01`의 `/srv/jaro/` |
+| HDFS 수신 | `master01`의 `jaro-font-ingest.timer`, 5분마다 | 원본을 `/jaro/fonts/collected/<SHA-256>/`에 저장한 뒤 `/jaro/fonts/registrations/<SHA-256>.json` 발행 |
+| 신규 색인 | `master01`의 `jaro-font-stream`, 15초 간격 | `/jaro/index/updates/<SHA-256>/`에 완료된 Parquet 공개. 체크포인트는 `/jaro/index/checkpoint/` |
+| 서체 목록 동기화 | `service01`의 `jaro-catalog-sync.timer`, 1분마다 | 마스터의 `/var/lib/jaro/ingest/`에 공개된 메타데이터를 `/opt/jaro/data/fonts/sources.csv`에 반영 |
+| 이미지 검색 | `service01`의 FastAPI에서 검색 요청마다 | Spark Connect가 HDFS 초기·증분 Parquet를 조회. API는 로컬 CSV를 읽어 폰트 이름과 배포처를 연결 |
 
-## 필요한 경로
+Samba 공유는 등록 JSON을 **파일과 `sources.csv` 저장이 끝난 뒤** 올립니다. 수신기는 SHA-256으로 등록을 구분하고, 스트림은 같은 해시의 `_SUCCESS`가 있으면 Parquet를 다시 쓰지 않습니다. Spark Connect는 `master01`의 `127.0.0.1:15002`에 있고, `service01`에서도 SSH 터널을 통해 로컬 `127.0.0.1:15002`로 접근합니다. 서체 목록 동기화는 별도 제한 키로 완료된 메타데이터만 가져옵니다.
 
-앱과 데이터 폴더는 `jaro`를 사용합니다. 같은 `/opt/jaro` 경로라도 서비스 서버에는 백엔드, 마스터에는 수집기와 배치가 있습니다.
+## 새 환경에 배치하는 순서
 
-| 위치 | 경로 | 용도 |
-| --- | --- | --- |
-| `service01` | `/opt/jaro/` | `backend/`, 공통 `batch/` 모듈, `.venv/` |
-| `service01` | `/var/www/jaro/` | Vue 빌드. Nginx 사이트 설정은 `/etc/nginx/sites-available/jaro`입니다. |
-| `service01` | `/opt/jaro/data/fonts/sources.csv` | 검색에 사용하는 서체 목록 |
-| `service01` | `/opt/jaro/data/index/initial/` | 검색에 사용하는 초기 Parquet. 현재 단풍샘물 Regular 1종의 글자 50개가 들어 있습니다. |
-| `master01` | `/opt/jaro/` | `batch/`, `crawl/`, 수집기 Python 환경 `.venv/` |
-| `master01` | `/opt/jaro/data/fonts/` | 수집용 원본 폰트, 라이선스, `sources.csv` |
-| `master01` | `/opt/spark/` | Spark 제출 도구 |
-| 마스터·워커 | `/opt/sparkpy/` | Spark 드라이버와 Executor에서 쓰는 Python 환경 |
-| 마스터·워커 | `/opt/hadoop/`, `/etc/hadoop/` | Hadoop 실행 파일과 설정 |
-| 마스터·워커 | `/var/lib/hadoop/hdfs/` | 마스터의 `namenode/` 메타데이터, 워커의 `datanode/` 블록 |
-| 워커 | `/var/lib/hadoop/yarn/` | NodeManager 작업 파일(`local/`)과 로그(`logs/`) |
-| HDFS | `/jaro/fonts/collected/` | 배치가 읽는 원본 폰트. 현재 업로드를 기다리는 상태입니다. |
-| HDFS | `/jaro/index/<실행시각>/` | 전체 색인 배치가 생성할 Parquet 디렉터리 |
-| HDFS | `/spark/4.1.4/jars.zip` | YARN용 Spark JAR 묶음 |
+1. 네 VM의 호스트명과 IP를 확인합니다. Hadoop은 `/opt/hadoop/`, Spark는 마스터의 `/opt/spark/`, 워커의 공용 Python 환경은 `/opt/sparkpy/`를 사용합니다. YARN용 JAR는 HDFS `/spark/4.1.4/jars.zip`에 둡니다.
+2. 마스터의 `/opt/jaro/data/fonts/`에 승인한 원본과 `sources.csv`를 준비합니다. CSV의 `file`은 HDFS `/jaro/fonts/`에 대한 상대 경로입니다. 최초 구축 시 원본과 CSV를 HDFS에 올리고 [YARN 배치 명령](./batch-indexing.md#yarn에서-실행)으로 초기 Parquet를 생성합니다. 현재 초기 데이터는 단풍샘물 Regular 1종이며, 같은 폰트의 50개 음절로 `_SUCCESS`를 확인했습니다.
+3. 마스터의 `/opt/jaro/`에 `batch/`와 `deploy/`를 배치합니다. Samba 설정에 [공유 정의](../deploy/jaro-samba.conf)를 포함하고 `testparm`으로 검사합니다. 관리자가 `sudo smbpasswd -a test`로 공유 인증을 설정합니다. `/srv/jaro/registrations`, `/var/lib/jaro/ingest`, `/var/lib/jaro/connect`를 만들고 해당 서비스 계정이 접근할 수 있도록 합니다. [Spark Connect 서비스](../deploy/jaro-spark-connect.service) · [스트림 서비스](../deploy/jaro-font-stream.service) · [수신 타이머](../deploy/jaro-font-ingest.timer)
+4. 서비스 서버의 `/opt/jaro/`에 `backend/`, 공통 `batch/` 모듈, `deploy/`를 배치하고 Python 환경에는 `requirements-connect.txt`를 설치합니다. `test` 계정으로 터널용 `~/.ssh/jaro_connect`와 서체 목록용 `~/.ssh/jaro_catalog`를 따로 만들어 공개키만 마스터에 등록합니다. 마스터의 검증된 SSH 호스트 키는 `/home/test/.ssh/jaro_master_known_hosts`에 둡니다. 터널 키는 서비스 IP에서 마스터의 `127.0.0.1:15002` 포워딩만 허용하고, 목록 키는 `/opt/jaro/deploy/export_font_catalog.py` 강제 명령에 제한합니다. [터널 서비스](../deploy/jaro-connect-tunnel.service) · [목록 동기화 타이머](../deploy/jaro-catalog-sync.timer)
+5. 각 VM의 서비스·타이머 파일을 `/etc/systemd/system/`에 설치해 `daemon-reload` 후 활성화합니다. 서비스 서버에서는 [API Connect 설정](../deploy/jaro-api-connect.conf)을 `/etc/systemd/system/jaro-api.service.d/connect.conf`에 설치합니다. 초기 Parquet를 다른 위치에 만들었다면 `KINGSEJONG_HDFS_INITIAL`을 그 경로로 바꿉니다. 웹 파일은 Nginx 사이트 `jaro`의 `/var/www/jaro/`에서 제공합니다.
 
-YARN이 워커에 작업 코드를 전달합니다. Nginx는 `/api/` 요청을 `127.0.0.1:8000`의 `jaro-api.service`로 전달합니다.
+### GitHub main에서 웹과 API 재배포
 
-### 증분 색인을 붙일 때
-
-증분 색인은 아래 경로를 사용합니다. Samba, HDFS 증분 스트림, Spark Connect는 활성화 전입니다.
-
-| 위치 | 경로 | 용도 |
-| --- | --- | --- |
-| `master01` | `/srv/jaro/` | 신규 폰트 접수 |
-| `master01` | `/var/lib/jaro/ingest/` | 수신기 잠금과 처리한 서체 메타데이터 |
-| HDFS | `/jaro/fonts/sources.csv` | 최초 전체 색인에 사용한 서체 목록 |
-| HDFS | `/jaro/fonts/registrations/` | 새 폰트 등록 JSON |
-| HDFS | `/jaro/index/updates/` | 공개된 증분 Parquet |
-| HDFS | `/jaro/index/checkpoint/` | 스트림이 다시 시작할 위치 |
-
-수신기와 스트림의 설정은 `deploy/ingest_font_registrations.py`와 `deploy/jaro-font-stream.service`에 있습니다. 서비스가 Spark Connect로 조회하도록 전환해도 `/opt/jaro/data/fonts/sources.csv`를 사용합니다.
-
-## 체험 화면 배포
-
-`frontend/`에서 `npm ci`와 `npm run build`를 실행합니다. `service01`의 `/var/www/jaro/`에 `dist/assets/`를 먼저 복사하고 `dist/index.html`을 마지막에 교체합니다. 체험 이미지의 `가`는 현재 색인과 같은 단풍샘물 Regular로 렌더링했습니다.
-
-## 첫 전체 색인과 서비스 반영
-
-1. 마스터의 `/opt/jaro/data/fonts/`에 검토한 원본 폰트·라이선스·`sources.csv`를 준비합니다. 폰트의 상대 경로를 유지해 HDFS에 올린 뒤 YARN에서 초기 색인을 만듭니다. [서체 수집](./font-collection.md) · [YARN 배치 명령](./batch-indexing.md#yarn에서-실행)
-2. 배치가 끝나면 `service01`의 기존 서체 목록과 초기 색인을 백업합니다. API 서비스를 잠시 중지하고 해당 배치의 `sources.csv`와 Parquet 디렉터리를 함께 교체합니다.
-3. `jaro-api`를 시작한 뒤 등록된 서체의 캡처로 결과와 미리보기를 확인합니다. 저장소의 서비스 정의는 `deploy/jaro-api.service`입니다. [로컬 실행 및 API](./local-font-search.md)
-
-## 서버 상태 확인
-
-Hadoop 3.5.0과 Spark 4.1.4를 사용합니다. HDFS 복제 수는 2이며 워커별 YARN 할당량은 4 vCore와 4 GiB입니다.
+이미 서버와 HDFS를 연결했다면 `service01`의 `test` 계정에서 [릴리스 스크립트](../deploy/release-jaro.sh)를 실행합니다. 새 커밋의 Vue 빌드와 Python 환경을 준비하고, 서비스 전환 후 단풍샘물 샘플을 실제 API로 확인합니다. 초기 색인과 신규 등록은 위 파이프라인에서 관리합니다.
 
 ```bash
-export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
-export HADOOP_CONF_DIR=/etc/hadoop
-systemctl is-active hadoop-namenode hadoop-resourcemanager
-/opt/hadoop/bin/hdfs fsck /spark/4.1.4/jars.zip
-/opt/hadoop/bin/yarn node -list
+bash /home/test/release-jaro.sh
 ```
+
+PC에서 스크립트를 옮길 때는 저장소 루트에서 `scp .\deploy\release-jaro.sh test@192.168.0.182:/home/test/release-jaro.sh`를 실행합니다.
+
+## 상태 확인
+
+`master01`에서 실행합니다.
+
+```bash
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 HADOOP_CONF_DIR=/etc/hadoop
+systemctl is-active hadoop-namenode hadoop-resourcemanager smbd jaro-spark-connect jaro-font-stream
+systemctl list-timers jaro-font-ingest.timer
+/opt/hadoop/bin/yarn node -list -all
+/opt/hadoop/bin/hdfs dfs -ls /jaro/fonts/sources.csv /jaro/index/initial-20261205-glyph50/_SUCCESS
+journalctl -u jaro-font-ingest.service -u jaro-font-stream -n 30 --no-pager
+```
+
+`service01`에서 실행합니다.
+
+```bash
+systemctl is-active nginx jaro-api jaro-connect-tunnel
+systemctl list-timers jaro-catalog-sync.timer
+systemctl show jaro-api -p Environment
+journalctl -u jaro-catalog-sync.service -n 20 --no-pager
+curl -fsS -o /dev/null -w 'Web HTTP %{http_code}\n' http://127.0.0.1/
+```
+
+PC에서 [검색 화면](http://192.168.0.182/)을 열고 인덱스에 있는 폰트로 만든 `가` 이미지를 첨부합니다. 검색 결과의 `font_id`를 원본 SHA-256과 대조하면 이름이 같은 폰트도 구별할 수 있습니다.
+
+## 운영 검증 결과
+
+2026-12-05 한국 시간 기준입니다. 실제 Samba 공유에 Gugi Regular를 등록한 뒤 5분 타이머가 호출하는 수신 서비스를 한 번 직접 실행했습니다. 이후 색인과 서체 목록 반영은 별도 실행 없이 이어졌습니다. [Gugi 공식 배포처](https://fonts.google.com/specimen/Gugi)
+
+| 시각 | 확인 결과 |
+|---|---|
+| 22:51:36 | Windows에서 Samba에 원본, 라이선스, 목록과 등록 JSON 저장 |
+| 22:51:50 | HDFS에 원본 저장. SHA-256 `c0b1f979979cfc309fb2438fa9464f96173353e0c4842cc7a5919658184ed9d3` 일치 |
+| 22:52:06 | Structured Streaming 배치 0이 50글자를 증분 Parquet 1개로 저장 |
+| 22:52:26 | 1분 타이머가 `service01`의 검색 목록에 Gugi 1행 게시 |
+| 서비스 반영 후 | 실제 브라우저에서 `가` 이미지를 첨부만 해 HTTP 200과 Gugi Regular 1위 확인 |
+
+같은 등록으로 수신과 목록 동기화를 다시 실행해도 HDFS 원본, 등록 JSON, 증분 Parquet, 웹 검색 목록 행이 각각 한 개였습니다. 최초 연결 시 증분 폴더가 비어 있는 상태에서도 Spark Connect로 단풍샘물 50글자를 조회했습니다.

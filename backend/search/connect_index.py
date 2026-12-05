@@ -18,12 +18,19 @@ def read_connect_rows(endpoint, glyph, feature_version, published_font_ids):
 
     initial = os.environ["KINGSEJONG_HDFS_INITIAL"]
     updates = os.environ.get("KINGSEJONG_HDFS_UPDATES")
-    paths = [initial]
-    if updates:
-        # Only public commit directories are eligible. Staging directories start with a dot.
-        paths.append(updates.rstrip("/") + "/[0-9a-f]*/")
     try:
-        frame = connect_session(endpoint).read.option("recursiveFileLookup", "true").parquet(*paths)
+        reader = connect_session(endpoint).read.option("recursiveFileLookup", "true")
+        frame = reader.parquet(initial)
+        if updates:
+            # The glob excludes hidden staging directories and may be empty on first boot.
+            try:
+                incremental = reader.parquet(updates.rstrip("/") + "/[0-9a-f]*/")
+                incremental.schema  # Resolve the path before constructing the union.
+            except PySparkException as error:
+                if error.getCondition() != "PATH_NOT_FOUND":
+                    raise
+            else:
+                frame = frame.unionByName(incremental)
         frame = frame.where(sql.col("feature_version") == feature_version)
         if glyph is not None:
             frame = frame.where(sql.col("glyph") == glyph)
