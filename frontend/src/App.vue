@@ -28,6 +28,7 @@ let glyphRevision = 0
 let activeSearch
 let removalAnimation
 let glyphRegions = []
+let glyphAnalysis
 
 const showCandidates = computed(() => candidates.value.length > 0 && !scanning.value)
 const resultStatus = computed(() => {
@@ -58,6 +59,7 @@ function combineCandidates(results) {
       if (existing) {
         existing.matches += 1
         existing.score += 1 / candidate.rank
+        existing.distance += candidate.distance
       } else {
         byFont.set(candidate.font_id, { ...candidate, glyph: result.glyph, matches: 1, score: 1 / candidate.rank })
       }
@@ -69,7 +71,13 @@ function combineCandidates(results) {
     if (families.has(candidate.family)) return false
     families.add(candidate.family)
     return true
-  }).slice(0, 3).map((candidate, index) => ({ ...candidate, rank: index + 1 }))
+  }).slice(0, 3).map((candidate, index) => ({
+    ...candidate, rank: index + 1, distance: candidate.distance / candidate.matches,
+  }))
+}
+
+function shapeSimilarity(distance) {
+  return `${Math.round(100 * (1 - Math.sqrt(Math.min(1, Math.max(0, distance)))))}%`
 }
 
 async function searchParts(parts, combined = false) {
@@ -127,20 +135,34 @@ function resetSearch() {
   resultGlyph.value = ''
 }
 
-function searchSelected() {
-  const glyph = glyphInput.value.trim().normalize('NFC')
+async function searchSelected() {
   if (!selection.value) return
-  if (glyph && !/^[가-힣]$/u.test(glyph)) {
-    resetSearch()
-    searchError.value = '이미지 속 한글 한 글자를 입력해 주세요.'
-    announcement.value = searchError.value
+  const glyphs = [...glyphInput.value.normalize('NFC').replace(/\s+/gu, '')]
+  const revision = ++glyphRevision
+  const file = selection.value.file
+  const report = message => {
+    ocrStatus.value = message
+    announcement.value = message
+  }
+  if (glyphs.length > 6 || glyphs.some(glyph => !/^[가-힣]$/u.test(glyph))) {
+    report('이미지 속 한글을 최대 6글자까지 입력해 주세요.')
     return
   }
-  glyphRevision += 1
   ocrStatus.value = ''
-  if (!glyph && glyphRegions.length) return void searchParts(glyphRegions, glyphRegions.length > 1)
-  const region = glyphRegions.find(part => part.glyph === glyph)
-  void searchParts([region ?? { file: selection.value.file, glyph }])
+  if (glyphs.length > 1) {
+    const total = await glyphAnalysis
+    if (revision !== glyphRevision || selection.value?.file !== file) return
+    if (total !== glyphs.length || glyphRegions.length !== glyphs.length) {
+      report(`이미지에서 구분한 글자가 ${total ?? 0}개예요. 입력한 ${glyphs.length}글자와 대응할 수 없어요.`)
+      return
+    }
+    return void searchParts(glyphRegions.map((part, index) => ({ ...part, glyph: glyphs[index] })), true)
+  }
+  const [glyph] = glyphs
+  const indexed = glyphRegions.filter(part => part.indexed)
+  if (!glyph && glyphRegions.length > 1 && indexed.length) return void searchParts(indexed, true)
+  const region = glyphRegions.length > 1 && glyphRegions.find(part => part.glyph === glyph)
+  void searchParts([region || { file, glyph }])
 }
 
 function setSelection(next) {
@@ -149,6 +171,7 @@ function setSelection(next) {
   if (selection.value) URL.revokeObjectURL(selection.value.src)
   selection.value = next
   glyphRegions = []
+  glyphAnalysis = undefined
   glyphInput.value = ''
   ocrStatus.value = ''
 }
@@ -160,21 +183,21 @@ async function analyzeImage(image, file, request) {
   try {
     const { recognizeGlyphs } = await import('./ocr.js')
     const { parts, total } = await recognizeGlyphs(image)
-    if (!isCurrent() || revision !== glyphRevision) return
+    if (!isCurrent()) return
+    glyphRegions = parts
+    if (revision !== glyphRevision) return total
     if (total > 1) {
-      glyphRegions = parts
-      if (!parts.length) {
-        resetSearch()
-        searchError.value = '인식한 글자가 검색 목록에 없어요. 다른 글자가 보이도록 이미지를 잘라 주세요.'
-        ocrStatus.value = ''
-        return
+      const indexed = parts.filter(part => part.indexed)
+      if (indexed.length) {
+        ocrStatus.value = `인식한 ${total}글자 중 ${indexed.length}글자를 비교해요.`
+        void searchParts(indexed, true)
+      } else {
+        ocrStatus.value = '색인에 있는 글자를 읽지 못했어요. 이미지 속 글자를 직접 입력할 수 있어요.'
       }
-      ocrStatus.value = `인식한 ${total}글자 중 ${parts.length}글자를 비교해요.`
-      void searchParts(parts, true)
     } else {
-      glyphInput.value = parts[0]?.glyph ?? ''
-      ocrStatus.value = glyphInput.value ? '글자를 수정한 뒤 글꼴 검색을 누르면 다시 검색해요.' : ''
+      ocrStatus.value = ''
     }
+    return total
   } catch {
     if (isCurrent() && revision === glyphRevision) {
       ocrStatus.value = ''
@@ -228,7 +251,7 @@ async function selectFile(file, knownGlyph = '') {
     aspectRatio: image.naturalWidth / image.naturalHeight,
   })
   if (knownGlyph) glyphInput.value = knownGlyph
-  else void analyzeImage(image, file, request)
+  else glyphAnalysis = analyzeImage(image, file, request)
   void searchParts([{ file, glyph: knownGlyph }])
   if (pickerWasFocused) {
     await nextTick()
@@ -406,7 +429,7 @@ onBeforeUnmount(() => {
 
         <form class="glyph-form" @submit.prevent="searchSelected">
           <label for="search-glyph">이미지 속 글자 (선택)</label>
-          <input id="search-glyph" v-model="glyphInput" type="text" placeholder="예: 한"
+          <input id="search-glyph" v-model="glyphInput" type="text" placeholder="예: 되 가 한"
                  autocomplete="off" spellcheck="false" aria-describedby="ocr-status"
                  @input="glyphRevision++; ocrStatus = ''">
           <button class="button button-primary" type="submit" :disabled="!selection || dismissing">
@@ -432,7 +455,7 @@ onBeforeUnmount(() => {
         <ol v-else class="candidate-list" aria-label="검색한 글꼴 후보">
           <li v-for="(candidate, index) in candidates" :key="candidate.font_id" class="candidate" :style="{ '--row': index }">
             <img class="candidate-letter" :src="candidate.preview_url" :alt="candidate.family + ' ‘' + (candidate.glyph || resultGlyph) + '’ 미리보기'">
-            <div><p>{{ candidate.family }}</p><span>{{ candidate.style }}<template v-if="candidate.matches"> · {{ candidate.matches }}글자 일치</template></span></div>
+            <div><p>{{ candidate.family }}</p><span>{{ candidate.style }} · 모양 유사도 {{ shapeSimilarity(candidate.distance) }}<template v-if="candidate.matches"> · {{ candidate.matches }}글자 비교</template></span></div>
             <a class="candidate-source" :href="candidate.source_url" target="_blank" rel="noopener noreferrer"
                :aria-label="candidate.family + ' 공식 배포처'">배포처 ↗</a>
           </li>

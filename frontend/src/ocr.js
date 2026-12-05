@@ -35,8 +35,7 @@ export async function recognizeGlyphs(image) {
     .map(symbol => ({ glyph: symbol.text.trim().normalize('NFC'), box: symbol.bbox }))
     .filter(({ glyph, box }) => /^[가-힣]$/u.test(glyph) && box.x1 > box.x0 && box.y1 > box.y0)
 
-  const supported = symbols.filter(({ glyph }) => indexedGlyphs.has(glyph))
-  const parts = await Promise.all(supported.slice(0, 6).map(async ({ glyph, box }) => {
+  const parts = await Promise.all(symbols.slice(0, 6).map(async ({ glyph, box }) => {
     const width = box.x1 - box.x0
     const height = box.y1 - box.y0
     const crop = document.createElement('canvas')
@@ -45,7 +44,7 @@ export async function recognizeGlyphs(image) {
     crop.getContext('2d').drawImage(canvas, box.x0, box.y0, width, height, 0, 0, width, height)
     const file = await new Promise(resolve => crop.toBlob(resolve, 'image/png'))
     if (!file) throw new Error('Could not crop an OCR glyph')
-    return { glyph, file }
+    return { glyph, file, indexed: indexedGlyphs.has(glyph) }
   }))
   return { parts, total: symbols.length }
 }
