@@ -1,0 +1,13 @@
+[Unit]
+Description=Jaro Spark Connect SSH tunnel
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=test
+ExecStart=/usr/bin/ssh -NT -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/home/test/.ssh/jaro_master_known_hosts -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i /home/test/.ssh/jaro_connect -L 127.0.0.1:15002:127.0.0.1:15002 test@192.168.0.183
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -75,12 +75,15 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
+        inbox = INBOX / 'registrations'
+        if not any(inbox.glob('*.json')):
+            return
         baseline = subprocess.check_output(['/opt/hadoop/bin/hdfs', 'dfs', '-cat', f'{FONTS}/sources.csv'])
         known = {row['sha256'] for row in csv.DictReader(baseline.decode('utf-8-sig').splitlines())}
         with (INBOX / 'sources.csv').open(encoding='utf-8-sig', newline='') as file:
             catalog = {row['sha256']: row for row in csv.DictReader(file)}
         failed = False
-        for event in sorted((INBOX / 'registrations').glob('*.json')):
+        for event in sorted(inbox.glob('*.json')):
             digest = event.stem
             if (not re.fullmatch(r'[a-f0-9]{64}', digest) or digest in known
                     or (STATE / f'{digest}.csv').exists()):
