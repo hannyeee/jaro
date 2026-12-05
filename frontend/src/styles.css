@@ -446,7 +446,38 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
 }
 
 .result-icon .icon-scan { position: absolute; inset: 8px; width: auto; height: auto; --corner-length: 6px; opacity: .73; }
-.is-scanning .result-icon { animation: pulse .85s ease-in-out; }
+.search-loading { gap: 14px; }
+.search-writing {
+  position: relative;
+  display: block;
+  width: 94px;
+  height: 94px;
+  border: 1px solid #d5e3d6;
+  border-radius: 24px;
+  background: #edf4eb;
+}
+.writing-line {
+  position: absolute;
+  border-radius: 3px;
+  background: #35694e;
+  animation: write-search-glyph 3s linear infinite backwards;
+}
+.writing-line-top { left: 20px; top: 29px; width: 24px; height: 5px; transform-origin: left; --stroke-start: scaleX(0); --stroke-end: scaleX(1); }
+.writing-line-turn { left: 39px; top: 29px; width: 5px; height: 35px; transform-origin: top; --stroke-start: scaleY(0); --stroke-end: scaleY(1); animation-name: write-search-turn; }
+.writing-line-stem { left: 57px; top: 20px; width: 5px; height: 57px; transform-origin: top; --stroke-start: scaleY(0); --stroke-end: scaleY(1); animation-name: write-search-stem; }
+.writing-line-arm { left: 57px; top: 46px; width: 20px; height: 5px; transform-origin: left; --stroke-start: scaleX(0); --stroke-end: scaleX(1); animation-name: write-search-arm; }
+@keyframes write-search-glyph { 0% { transform: var(--stroke-start); } 10%, 100% { transform: var(--stroke-end); } }
+@keyframes write-search-turn { 0%, 10% { transform: var(--stroke-start); } 24%, 100% { transform: var(--stroke-end); } }
+@keyframes write-search-stem { 0%, 24% { transform: var(--stroke-start); } 47%, 100% { transform: var(--stroke-end); } }
+@keyframes write-search-arm { 0%, 47% { transform: var(--stroke-start); } 60%, 100% { transform: var(--stroke-end); } }
+.search-dots { display: flex; gap: 8px; }
+.search-dots span { width: 8px; height: 8px; border-radius: 50%; background: #d9e4da; animation: fill-search-dot .18s ease forwards; animation-delay: calc(var(--dot-order) * 440ms); }
+.search-dots span:first-child { background: #35694e; }
+@keyframes fill-search-dot { to { background: #35694e; } }
+@media (prefers-reduced-motion: reduce) {
+  .writing-line { animation: none; }
+  .search-dots span { animation: none; }
+}
 .status-title { font-size: 1rem; font-weight: 750; word-break: keep-all; }
 .status-text { margin-top: 7px; color: #c2c9b8; font-size: .875rem; line-height: 1.6; word-break: keep-all; }
 .demo-tag { padding: 4px 8px; border: 1px solid #59664c; border-radius: 6px; color: #dce7ce; font-size: .8125rem; white-space: nowrap; }
