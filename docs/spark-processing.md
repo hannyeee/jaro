@@ -1,5 +1,7 @@
 # Spark 배치, 스트리밍, 이미지 검색
 
+실행 서버, 스케줄, HDFS 경로, 배포 명령 또는 검증 절차가 바뀌면 해당 변경과 함께 이 문서도 갱신합니다. 운영에서 확인한 결과와 로컬에서만 확인한 결과를 구분해 기록합니다.
+
 | 단계 | 언제 | 어디서 | 결과 |
 |---|---|---|---|
 | 초기 전체 색인 | 최초 구축, 전체 재색인, 특징 버전 변경 시 수동 제출 | `master-01`에서 `batch/build_index.py`를 제출하고 YARN 워커가 실행 | 공통 목록으로 초기 Parquet 생성. 운영 조회 경로는 `kingsejong-api`의 `KINGSEJONG_HDFS_INITIAL`로 확인 |
@@ -113,3 +115,27 @@ Gothic A1을 처리한 뒤 스트리밍을 재시작했습니다. 로그에서 �
 - `KINGSEJONG_HDFS_INITIAL`은 초기 Parquet 디렉터리의 HDFS URI입니다.
 - `KINGSEJONG_HDFS_UPDATES`는 공개 증분 디렉터리의 상위 HDFS URI입니다. 증분이 준비되기 전에는 생략할 수 있습니다.
 - Connect 사용 환경에 `requirements-connect.txt`를 설치합니다. 로컬 개발에서는 Spark Connect 환경 변수를 생략하면 로컬 Parquet를 조회합니다.
+
+## VM을 켠 뒤 50자 검색 배포
+
+VMware에서 `master-01`, `worker-01`, `worker-02`, `service-01`을 켭니다. PC의 PowerShell에서 배포 스크립트를 서비스 서버로 옮기고 SSH로 접속합니다. 기존 34자 인덱스, HDFS 폰트 원본, 서비스의 Spark Connect SSH 터널이 준비된 환경을 대상으로 합니다.
+
+```powershell
+Set-Location C:\kingsejong
+scp .\deploy\release-kingsejong.sh test@192.168.0.182:/home/test/release-kingsejong.sh
+ssh test@192.168.0.182
+```
+
+`service-01`의 `test` 계정에서 아래 한 줄을 실행합니다. `service-01`과 `master-01`의 sudo 비밀번호, 마스터 SSH 인증이 필요하면 터미널에 직접 입력합니다. 마스터 호스트 키는 서비스의 기존 Spark Connect 터널에 고정한 키를 사용합니다.
+
+```bash
+bash /home/test/release-kingsejong.sh
+```
+
+스크립트는 GitHub `main`의 같은 커밋으로 프런트엔드·API·배치를 준비합니다. 마스터에서 기존 34자의 Parquet를 유지하면서 16자만 추가 색인합니다. 이때 스트리밍은 잠시 멈췄다가 기존 HDFS 체크포인트로 다시 시작합니다. Spark Connect에서 50자와 하나되어 손글씨의 `되` 인덱스를 확인한 뒤 백엔드를 전환하고, 실제 API에 글자 값 없이 `되` 이미지를 보내 1위를 확인합니다. 확인이 끝나면 웹 빌드를 공개합니다. 서비스 전환 중 검증이 실패하면 이전 백엔드 설정과 웹 진입 파일을 복구합니다.
+
+성공 시 콘솔에 표시되는 `Test images and response` 폴더에는 `hana-doe.png`, `hana-multi.png`, `automatic-search.json`이 있습니다. 해당 폴더에서 두 PNG를 PC로 가져와 [서비스 화면](http://192.168.0.182/)에서 시험합니다.
+
+- `hana-doe.png`를 첨부하고 버튼을 누르지 않아도 하나되어 손글씨가 후보에 나오는지 확인합니다.
+- `hana-multi.png`를 첨부해 글자별 검색이 끝난 뒤 종합 후보와 일치 글자 수가 표시되는지 확인합니다.
+- 여러 글자 이미지에서 인식된 글자 중 하나를 직접 입력하고 **글꼴 검색**을 눌러, 지정한 글자의 검색 결과로 바뀌는지 확인합니다.
