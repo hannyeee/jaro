@@ -1,0 +1,34 @@
+# 페이지 단위 서체 검색 평가
+
+브라우저가 자른 글자와 정답 위치에서 자른 글자를 고정해 같은 입력으로 순위를 비교합니다. 평가 이미지와 색인 사본은 로컬 `data/evaluation/`에 둡니다.
+
+## 평가 입력 고정
+
+프로젝트 루트에서 평가 의존성을 설치하고 별도 터미널에서 프론트엔드의 `npm run dev`를 실행합니다.
+
+```powershell
+python -m pip install -r evaluation/requirements.txt
+python -m evaluation.page_accuracy freeze --root data --suite data/evaluation/page-v1 --chrome "C:/Program Files/Google/Chrome/Application/chrome.exe" --font <카탈로그-SHA256>
+```
+
+`--font`를 반복하면 정답 서체가 정해진 책 본문형, 포스터형, 화면형 이미지를 서체마다 생성합니다. `--calibrate <SHA256>`로 지정한 가족의 이미지는 기준 보정에 쓰고 나머지는 검증에 둡니다. 실제 캡처도 `--pages <JSON>`으로 추가합니다. 각 행에는 `image`, `font_id`, `profile`(book/poster/screen), `fold`(calibration/holdout)를 넣습니다. 글자 위치를 확인했다면 `oracle`에 `glyph`와 `box`(왼쪽, 위, 오른쪽, 아래)를 기록합니다.
+
+## 같은 입력에서 비교
+
+```powershell
+python -m evaluation.page_accuracy score --suite data/evaluation/page-v1 --baseline data --expanded data/evaluation/page-candidate-v1 --output data/evaluation/page-v1/report.json
+```
+
+- 색인 경로는 각각 `fonts/sources.csv`, `index/initial/`, 필요하면 `index/updates/`가 있는 별도 디렉터리입니다. 확장 색인은 기존 색인 사본에 검토된 새 폰트만 같은 특징 버전과 같은 음절 범위로 추가합니다.
+- `--exclude-baseline`과 `--exclude-expanded`에 특정 가족을 지정하면 미등록 사례를 재현할 수 있습니다.
+- 각 색인에서 평균과 중앙값 집계를 비교합니다. 미지원 글자는 비교 수에 포함하지 않고, 특정 서체에만 없는 글자는 그 서체 점수에 0으로 반영합니다.
+- 보정 데이터에서만 최고 점수와 1·2위 점수차 기준을 고릅니다. 기준을 그대로 유지한 채 별도 검증 데이터와 확장 색인에 적용합니다.
+- Top-1·Top-3는 전체 건수와 함께 해석하고, 정답 등록률과 미등록 결과를 받아들인 건수를 별도로 봅니다. 실제 캡처에 수동 글자 위치를 입력하지 않았다면 순위 오류와 OCR 오류를 구분할 수 없는 건을 따로 표시합니다.
+
+## 원본 수집과 색인 공개
+
+원본 대량 수집은 검토된 공식 배포 URL 목록을 기준으로 `raw-staging`에 저장합니다. 제작사, 라이선스, 원본 해시를 함께 남기고, 운영 등록 폴더와는 별도로 보관합니다. 기존 수집기의 카탈로그와 상태 파일을 유지하면 다음 실행에서 중복을 건너뛰고 실패 항목을 이어 처리할 수 있습니다. 눈누는 허용된 상세·검색 페이지에서 후보를 찾는 데 쓰고, 파일은 배포처에서 받습니다.
+
+매일 발견된 미보유 항목은 대기 목록에 모두 넣되, 다운로드는 배포처별 요청 간격과 남은 디스크 공간을 고려해 나누어 실행합니다. 후보를 검토한 뒤 별도 색인에서 결과를 평가하고, 통과한 묶음을 운영 등록 폴더로 옮깁니다.
+
+마스터에 수집 코드와 함께 `stage-reviewed-fonts.sh`를 배치하면 `sh stage-reviewed-fonts.sh sources.body.json 25`로 검토 목록의 미보유 원본을 한 묶음씩 받습니다. 이 명령은 운영 HDFS 목록과 대조하고 Samba의 남은 용량을 확인합니다. 같은 목록을 다시 실행하면 다음 미보유 파일을 처리합니다. 신규 후보 발견 일정과 목록 갱신은 별도로 관리합니다.
