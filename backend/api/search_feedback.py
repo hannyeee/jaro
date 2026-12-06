@@ -37,7 +37,8 @@ def submit_search_feedback(
         raise HTTPException(422, "평가할 서체가 올바르지 않아요.")
     if similarity is not None and not 0 <= similarity <= 1:
         raise HTTPException(422, "유사도 값이 올바르지 않아요.")
-    if len(recognized_text) > 64 or len(suggested_family) > 120:
+    requested_family = suggested_family.strip() if reason == 'different' or reason in failures else ''
+    if len(recognized_text) > 64 or len(requested_family) > 120:
         raise HTTPException(422, "입력한 정보가 너무 길어요.")
     raw = None
     extension = None
@@ -74,7 +75,7 @@ def submit_search_feedback(
             "created_at": datetime.now(timezone.utc).isoformat(),
             "reason": reason,
             "recognized_text": recognized_text if consent else None,
-            "suggested_family": suggested_family,
+            "suggested_family": requested_family,
             "candidate_id": candidate_id or None,
             "similarity": similarity,
             "consent": consent,
@@ -88,4 +89,9 @@ def submit_search_feedback(
         if 'image_path' in locals() and image_path is not None:
             image_path.unlink(missing_ok=True)
         raise HTTPException(503, "개선 사례를 저장할 수 없어요. 잠시 후 다시 시도해 주세요.") from error
+    if requested_family:
+        return {
+            "id": identifier,
+            "message": "서체 수집 요청이 접수됐어요. 공식 배포처와 이용 조건을 확인할게요.",
+        }
     return {"id": identifier, "message": "개선 사례가 접수됐어요."}
