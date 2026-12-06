@@ -93,8 +93,7 @@ sudo mv -f "$web/.index-release-${revision:0:12}" "$web/index.html"
 curl -fsS http://127.0.0.1/ > "$work/published-index.html"
 cmp "$release/frontend/dist/index.html" "$work/published-index.html"
 curl -fsS http://127.0.0.1/assets/ocr/kor.traineddata.gz -o /dev/null
-sudo install -d -m 755 "$root/deploy"
-sudo install -m 755 "$release/deploy/sync_search_feedback.py" "$root/deploy/sync_search_feedback.py"
+sudo install -m 755 "$release/deploy/sync_search_feedback.py" "$root/sync_search_feedback.py"
 sudo install -m 644 "$release/deploy/jaro-search-feedback-sync.service" /etc/systemd/system/jaro-search-feedback-sync.service
 sudo install -m 644 "$release/deploy/jaro-search-feedback-sync.timer" /etc/systemd/system/jaro-search-feedback-sync.timer
 sudo systemctl daemon-reload

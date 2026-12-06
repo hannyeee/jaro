@@ -11,7 +11,7 @@ Environment=KINGSEJONG_FEEDBACK_DIR=/var/lib/jaro/search-feedback
 Environment=KINGSEJONG_FEEDBACK_HDFS_HTTP=http://192.168.0.183:9870
 Environment=KINGSEJONG_FEEDBACK_HDFS_USER=test
 Environment=KINGSEJONG_FEEDBACK_HDFS_ROOT=/user/test/jaro-feedback
-ExecStart=/usr/bin/python3 /opt/jaro/deploy/sync_search_feedback.py
+ExecStart=/usr/bin/python3 /opt/jaro/sync_search_feedback.py
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
