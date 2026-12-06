@@ -332,8 +332,8 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
             if row.get("font_family") and row.get("font_subfamily")
         }
         hashes = {row.get("sha256") for row in chain(rows, baseline)}
-        existing_urls = {row["source_url"] for row in rows}
-        existing_pages = {row["noonnu_url"] for row in rows}
+        existing_urls = {row.get("source_url") for row in chain(rows, baseline) if row.get("source_url")}
+        existing_pages = {row.get("noonnu_url") for row in chain(rows, baseline) if row.get("noonnu_url")}
         license_cache = {}
         license_validators = {}
         added = failed = 0
@@ -505,6 +505,7 @@ def main() -> int:
     naver.add_argument("--page", type=int, default=1)
     naver.add_argument("--pages", type=int, default=1, help="Number of consecutive search pages to scan")
     naver.add_argument("--limit", type=int, default=5)
+    naver.add_argument("--baseline", type=Path, help="Also deduplicate against an existing catalog")
     commands.add_parser("enqueue", help="Publish missing registrations from the local catalog")
     reset = commands.add_parser("retry-manual", help="Return a reviewed URL to the retry queue")
     reset.add_argument("url")
@@ -546,7 +547,15 @@ def main() -> int:
                 return 0
             if args.command == "collect-naver":
                 pages = range(args.page, args.page + args.pages)
-                return collect(web, naver_sources(web, pages), args.output, args.limit, naver=True)
+                baseline = []
+                if args.baseline is not None:
+                    with args.baseline.open(encoding="utf-8-sig", newline="") as stream:
+                        reader = csv.DictReader(stream)
+                        if not {"sha256", "font_family", "font_subfamily"}.issubset(reader.fieldnames or ()):
+                            raise ValueError("Baseline catalog is missing deduplication columns")
+                        baseline = list(reader)
+                return collect(web, naver_sources(web, pages), args.output, args.limit,
+                               baseline=baseline, naver=True)
             data = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
             if not isinstance(data, list):
                 raise ValueError("Manifest must be a JSON array")

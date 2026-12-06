@@ -10,14 +10,13 @@ log() {
     printf '%s crawler run=%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$started" "$*"
 }
 
-log 'START source=reviewed-body-fonts max_new_fonts=3'
+log 'START source=noonnu-naver max_pages=20 max_new_fonts=1'
 status=0
 baseline=$(mktemp)
 trap 'rm -f "$baseline"' EXIT
 if /opt/hadoop/bin/hdfs dfs -cat /jaro/fonts/sources.csv > "$baseline"; then
     PYTHONUNBUFFERED=1 "$runner_dir/.venv/bin/python" -B "$runner_dir/collect.py" \
-        --output /srv/jaro download "$runner_dir/sources.body.json" \
-        --baseline "$baseline" --limit 3 || status=$?
+        --output /srv/jaro collect-naver --pages 20 --limit 1 --baseline "$baseline" || status=$?
 else
     status=1
     log 'ERROR could not read HDFS font catalog'

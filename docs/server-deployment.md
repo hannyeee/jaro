@@ -28,9 +28,15 @@ Samba 공유는 등록 JSON을 **파일과 `sources.csv` 저장이 끝난 뒤** 
 
 ## 마스터 일일 폰트 수집
 
-`master01`의 `/etc/cron.d/jaro-font-crawler`는 UTC 19:15(한국 시간 매일 04:15)에 `test` 계정으로 `/opt/jaro/crawl/run-jaro-daily.sh`를 실행합니다. 실행 로그는 `/var/lib/jaro/crawl/daily.log`에 남습니다.
+저장소의 `deploy/jaro-font-crawler.cron`은 UTC 19:15(한국 시간 매일 04:15)에 `test` 계정으로 `/opt/jaro/crawl/run-jaro-daily.sh`를 실행하고, 로그를 `/var/lib/jaro/crawl/daily.log`에 추가하도록 설정합니다. 일일 스크립트는 눈누 네이버 검색 결과를 최대 20페이지 확인하고, HDFS `/jaro/fonts/sources.csv`와 대조해 새 폰트를 최대 1개 `/srv/jaro`에 저장합니다. 이 경로는 raw-staging이 아니라 기존 Samba 수신 파이프라인입니다.
 
-일일 작업은 눈누에서 `네이버` 검색 결과를 최대 20페이지 확인하고 네이버 공식 목록과 이름·제작사가 일치하는 폰트를 하루 최대 1개 등록합니다. 다른 제작사는 검토한 공식 배포 URL을 수집 목록에 추가하는 방식으로 지원합니다. 수집기가 `/srv/jaro`에 원본과 등록 JSON을 발행하면 기존 5분 수신 타이머와 Structured Streaming이 이어서 처리합니다.
+검토된 여러 제작사의 원본을 별도로 받는 `crawl/run-staging-daily.sh`는 `crawl/sources.staging.json`을 사용하고 한 번에 최대 20개를 `/srv/jaro/raw-staging`에 받습니다. 현재 저장소의 크론 파일에는 이 스크립트 실행 항목이 없습니다. 이 목록도 눈누 전체를 매일 새로 탐색하는 크롤러가 아니라, 공식 배포처를 검토해 미리 적어 둔 목록입니다.
+
+2026-12-06 master01 확인에서 `/etc/cron.d/jaro-font-crawler`는 UTC 19:15에 동작하고, `cron` 서비스도 활성 상태였습니다. `test` 사용자 crontab에는 별도로 UTC 21:00(한국 시간 오전 6시)에 `/home/test/jaro-staging-crawl/run-staging-daily.sh`를 실행하는 항목이 있었습니다. 다만 최근 cron journal에서 staging 스크립트의 예약 실행 기록은 찾지 못했습니다. staging 로그의 세 실행은 UTC 04:29~04:31에 있었고, 2회 성공·1회 실패였습니다. 첫 실패는 완료된 등록 CSV에 `noonnu_url`이 없어 inventory 검사가 중단된 건이고, 다음 두 번은 성공했습니다. 따라서 staging 예약 설정은 있지만 정기 실행 성공은 아직 확인되지 않았습니다.
+
+같은 로그의 `sitemap=1245`는 눈누 후보 페이지 수입니다. 실제 `/srv/jaro/raw-staging`에는 확인 시점 기준 TTF·OTF 파일과 `sources.csv` 행이 각각 24개였습니다. 마지막 inventory 결과는 `production=106`, `unmatched=1139`, `staged_pages=5`, `review_required=1134`였습니다. 이는 1,245개 원본 폰트가 raw-staging에 저장됐다는 뜻이 아닙니다.
+
+운영 확인 시 master01의 `/opt/jaro/crawl/run-jaro-daily.sh`는 승인된 `sources.body.json`을 제한 수 없이 처리하고 있었습니다. 최근 로그에는 네이버 수집 1회(최대 1개, 종료 코드 0), 수동 실행 1회(종료 코드 0), 승인 목록에서 5개를 받은 실행 1회(종료 코드 0)가 기록돼 있었습니다. 하지만 이 기록만으로 네이버 수집이 오전 4:15 cron에 의해 실행됐다고 확인할 수는 없습니다. 저장소의 일일 스크립트는 문서의 오전 4:15 네이버 최대 1개 동작에 맞춰 수정했으며, 이 변경은 아직 master01에 배포되지 않았습니다. 따라서 수정 코드의 예약 실행 성공은 배포 후 로그로 확인해야 합니다.
 
 ZIP 내부 폴더와 중첩 ZIP은 수집기에서 탐색합니다. HDFS에는 `collected/<SHA-256>/font.ttf` 또는 `font.otf`로 원본을 저장합니다. Spark는 실제 등록 경로를 사용하고 읽은 파일의 SHA-256을 확인한 뒤 글자 특징을 정규화합니다.
 

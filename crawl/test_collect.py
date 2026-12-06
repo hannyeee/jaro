@@ -242,6 +242,30 @@ class CollectorTests(unittest.TestCase):
             self.regular.download_url, self.bold.download_url,
         ])
 
+    def test_collect_naver_deduplicates_against_hdfs_baseline(self):
+        baseline = self.root / "hdfs-baseline"
+        self.assertEqual(self.run_download(baseline, self.regular), (0, ""))
+        search_url = f"{collector.NOONNU}/search/{quote('네이버')}/public_fonts?page=1"
+        self.responses.update({
+            search_url: (
+                '<meta charset="utf-8"><a href="/font_page/1"><img alt="테스트 한글">네이버</a>'.encode(),
+                "text/html",
+            ),
+            collector.NAVER_CATALOG: (json.dumps({"all": [{
+                "name": self.regular.noonnu_name, "name_eng": "Test Hangul",
+                "url": self.regular.download_url,
+            }]}).encode(), "application/json"),
+        })
+        output = self.root / "naver-inbox"
+        self.assertEqual(self.run_command(
+            output, "collect-naver", "--baseline", str(baseline / "sources.csv"),
+        ), (0, ""))
+        self.assertIn(search_url, self.requests)
+        self.assertNotIn(self.regular.noonnu_url, self.requests)
+        self.assertNotIn(self.regular.download_url, self.requests)
+        _, rows = collector.read_catalog(output / "sources.csv")
+        self.assertEqual(rows, [])
+
     def test_baseline_deduplicates_without_publishing_existing_fonts(self):
         existing = self.root / "baseline"
         self.assertEqual(self.run_download(existing, self.regular), (0, ""))
