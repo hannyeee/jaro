@@ -8,7 +8,7 @@ from hashlib import sha256
 from io import BytesIO
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
@@ -130,8 +130,8 @@ def search_multi(image: Annotated[list[UploadFile], File()], glyph: Annotated[li
 
 
 @router.get("/search/preview/{font_id}", response_class=Response)
-def candidate_preview(font_id: str, text: str):
-    if not re.fullmatch(r"[a-f0-9]{64}", font_id) or not re.fullmatch(r"[가-힣 .]{1,64}", text) or not text.strip():
+def candidate_preview(font_id: str, text: str, lines: Literal["1", "2"] = "2"):
+    if not re.fullmatch(r"[a-f0-9]{64}", font_id) or not re.fullmatch(r"[가-힣 .,]{1,64}", text) or not text.strip():
         raise HTTPException(422, "Invalid font preview")
     font_root = DATA_ROOT / "fonts"
     try:
@@ -161,15 +161,15 @@ def candidate_preview(font_id: str, text: str):
         if any(char != " " and not coverage.get_char_index(ord(char)) for char in set(text)):
             raise HTTPException(404, "Font does not support the preview text")
         face = ImageFont.truetype(BytesIO(raw), 64)
-        lines = text
-        if len(text) > 24 and " " in text:
+        rendered_text = text
+        if lines == "2" and len(text) > 24 and " " in text:
             midpoint = len(text) // 2
             split_at = min((i for i, char in enumerate(text) if char == " "), key=lambda i: abs(i - midpoint))
-            lines = text[:split_at] + "\n" + text[split_at + 1:]
+            rendered_text = text[:split_at] + "\n" + text[split_at + 1:]
         measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-        left, top, right, bottom = measure.multiline_textbbox((0, 0), lines, font=face, spacing=12)
+        left, top, right, bottom = measure.multiline_textbbox((0, 0), rendered_text, font=face, spacing=12)
         canvas = Image.new("RGBA", (right - left + 16, bottom - top + 16))
-        ImageDraw.Draw(canvas).multiline_text((8 - left, 8 - top), lines, font=face, spacing=12, fill="#1e3f2b")
+        ImageDraw.Draw(canvas).multiline_text((8 - left, 8 - top), rendered_text, font=face, spacing=12, fill="#1e3f2b")
         output = BytesIO()
         canvas.save(output, format="PNG")
     except HTTPException:

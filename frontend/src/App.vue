@@ -11,7 +11,7 @@ const glyphInput = ref('')
 const ocrStatus = ref('')
 const resultGlyph = ref('')
 const longDocument = ref(false)
-const candidateText = computed(() => longDocument.value ? '오후 네 시의 햇살은 언제나 낡은 서점의 가장 낮은 책장부터 붉게 물들였다.' : resultGlyph.value)
+const candidateText = computed(() => longDocument.value ? '오후 네 시의 햇살은 언제나 낡은 서점의 가장 낮은 책장부터 붉게 물들였다.' : '내가 찾던 글꼴이 이 글꼴인가, 아닌 글꼴인가')
 const candidates = shallowRef([])
 const searchError = ref("")
 const failureReason = ref('')
@@ -639,7 +639,7 @@ onBeforeUnmount(() => {
             <a class="candidate-source" :href="candidate.source_url" target="_blank" rel="noopener noreferrer"
                :aria-label="candidate.family + ' 공식 배포처'">배포처 ↗</a>
             <img v-if="candidateText" :key="candidateText" class="candidate-text-preview"
-                 :src="`/api/search/preview/${candidate.font_id}?text=${encodeURIComponent(candidateText)}`"
+                 :src="`/api/search/preview/${candidate.font_id}?text=${encodeURIComponent(candidateText)}&lines=${longDocument ? 2 : 1}`"
                  :alt="`${candidate.family} 서체로 쓴 ${candidateText}`"
                  @error="$event.target.hidden = true">
           </li>
