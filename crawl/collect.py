@@ -307,7 +307,7 @@ def save_license(folder: Path, official_text: str, path: PurePosixPath | None, l
     return license_file
 
 
-def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False, baseline=()) -> int:
+def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False, baseline=(), approved_urls=None) -> int:
     output.mkdir(parents=True, exist_ok=True)
     with FileLock(str(output / ".crawl.lock"), timeout=5):
         catalog = output / "sources.csv"
@@ -327,8 +327,9 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
         added = failed = 0
         attempted = set()
         pending = [
-            Source(**entry["source"]) for entry in state.values()
+            Source(**entry["source"]) for url, entry in state.items()
             if entry["status"] in {"failed", "pending"} and entry["naver"] == naver
+            and (approved_urls is None or url in approved_urls)
         ]
         for source in chain(pending, sources):
             if added >= limit:
@@ -454,6 +455,7 @@ def main() -> int:
     download = commands.add_parser("download", help="Download a JSON list of reviewed official URLs")
     download.add_argument("manifest", type=Path)
     download.add_argument("--baseline", type=Path, help="Also deduplicate against an existing catalog")
+    download.add_argument("--limit", type=int, default=sys.maxsize, help="Maximum new files from this manifest")
     naver = commands.add_parser("collect-naver", help="Match one Noonnu page against Naver's official catalog")
     naver.add_argument("--page", type=int, default=1)
     naver.add_argument("--pages", type=int, default=1, help="Number of consecutive search pages to scan")
@@ -511,7 +513,9 @@ def main() -> int:
                     if not {"sha256", "font_family", "font_subfamily"}.issubset(reader.fieldnames or ()):
                         raise ValueError("Baseline catalog is missing deduplication columns")
                     baseline = list(reader)
-            return collect(web, sources, args.output, sys.maxsize, baseline=baseline)
+            approved_urls = ({requests.utils.requote_uri(source.download_url) for source in sources}
+                             if args.limit != sys.maxsize else None)
+            return collect(web, sources, args.output, args.limit, baseline=baseline, approved_urls=approved_urls)
         except (requests.RequestException, OSError, TypeError, ValueError, KeyError) as error:
             print(error, file=sys.stderr)
             return 1
