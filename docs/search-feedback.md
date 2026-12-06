@@ -11,8 +11,10 @@ sudo install -d -o kingsejong -g kingsejong -m 700 /var/lib/jaro/search-feedback
 sudo systemctl restart jaro-api
 ```
 
-이 이미지는 폰트 원본도, 색인용 데이터도 아니므로 Samba 수집 폴더나 HDFS `/jaro/fonts` 및 Parquet에 자동으로 넣지 않습니다. HDFS에 분석용으로 옮길 필요가 생기면 별도의 접근 제한 경로와 보관·삭제 정책을 정한 후 동기화 작업을 추가합니다. 현재는 접수 사례를 검토하거나 자동 삭제하는 작업이 없으므로 운영 공개 전 보관 기간과 삭제 절차를 정해야 합니다.
+service01의 hourly `jaro-search-feedback-sync.timer`는 날짜가 끝난 피드백 묶음을 HDFS `/user/test/jaro-feedback/`에 복사합니다. JSONL 이벤트는 `events/YYYY/MM/DD.jsonl`, 동의받은 원본 이미지는 별도 `images/YYYY/MM/DD/`에 저장합니다. 날짜별 완료 표식은 `complete/YYYY/MM/DD.json`에 기록하며, 표식이 있는 묶음은 다시 전송하지 않습니다. HDFS 디렉터리는 `test` 사용자 전용 권한으로 생성합니다. 원본 피드백은 service01에 그대로 남고, 이벤트의 이미지 참조만 HDFS 경로로 바뀝니다.
+
+이 이미지들은 폰트 원본도, 검색 색인도 아닙니다. 이미지가 포함된 HDFS 분석은 사용자가 이미지 수집에 동의한 사례만 대상으로 합니다. 현재 보관 기간이나 자동 삭제 정책은 정해지지 않았으며, 로컬과 HDFS 모두 파일을 자동 삭제하지 않습니다. 운영 데이터를 장기 보관하기 전에 보관 기간과 삭제 절차를 정해야 합니다.
 
 평가 유형은 `matched`(일치해요), `similar`(비슷해요), `different`(완전히 달라요)로 JSON의 `reason`에 기록합니다. 동의하지 않은 결과 평가는 JSON만 저장하며 `image_file`, `image_sha256`, `recognized_text`는 `null`입니다. `different`를 선택하고 이미지 저장에 동의했거나, 검색 실패 사례 수집에 동의한 경우에만 이미지 파일을 저장합니다.
 
-용량을 줄이기 위해 이벤트마다 작은 Parquet 파일을 만들지는 않습니다. Parquet는 평가 JSON이 충분히 쌓인 후 일별로 묶어 통계·Spark 분석에 사용할 때 적합합니다. 이미지 자체는 Parquet에 넣지 않고 별도 파일로 보관합니다. 현재 구현은 원본 이미지를 보존하므로 이미지 용량이 대부분을 차지합니다. 이미지 압축이나 축소, 보관 기간에 따른 삭제는 추후 운영 정책과 함께 추가해야 합니다.
+이벤트는 날짜별 JSONL 한 파일로 보관하므로 이벤트마다 작은 Parquet 파일이 생기지 않습니다. Spark는 날짜별 JSONL을 바로 읽을 수 있고, 분석 자료가 충분히 쌓이면 별도 배치로 Parquet을 만들 수 있습니다. 이미지 원본은 별도 HDFS 파일로 보관합니다.

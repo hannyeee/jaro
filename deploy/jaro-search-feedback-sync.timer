@@ -1,0 +1,9 @@
+[Unit]
+Description=Check for completed Jaro feedback days hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
