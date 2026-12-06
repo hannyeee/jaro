@@ -56,4 +56,4 @@ with baseline.open("w", encoding="utf-8", newline="") as file:
     writer.writerows(rows.values())
 PY
 PYTHONUNBUFFERED=1 "$directory/.venv/bin/python" -B "$directory/collect.py" \
-    --output "$staging" download "$manifest" --baseline "$baseline" --limit "$limit"
+    --output "$staging" download "$manifest" --baseline "$baseline" --limit "$limit" --refresh-approved
