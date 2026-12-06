@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="930" viewBox="0 0 1240 930">
+  <style>
+    text{font-family:'Malgun Gothic','Noto Sans KR',sans-serif;fill:#1e2119} .panel{fill:#fffefa;stroke:#ddded4;stroke-width:2} .muted{fill:#52564c;font-size:17px}.head{font-size:24px;font-weight:700}.title{font-size:29px;font-weight:800}.small{font-size:16px}.button{fill:#def68b}.line{stroke:#ddded4;stroke-width:2}
+  </style>
+  <rect width="1240" height="930" fill="#f6f6f1"/>
+  <text x="46" y="58" class="title">글자로 · 검색 화면 미리보기</text>
+  <text x="47" y="88" class="muted">현재 작업 브랜치의 결과 영역을 단순화해 표시한 시안입니다.</text>
+  <text x="48" y="137" class="head">① 검색 결과가 나온 경우</text>
+  <rect x="42" y="157" width="1156" height="330" rx="17" class="panel"/>
+  <text x="71" y="199" class="head">글꼴 후보</text>
+  <path d="M70 216h1094" class="line"/>
+  <rect x="74" y="239" width="88" height="100" rx="10" fill="#f2f3eb"/>
+  <text x="98" y="308" font-size="57">손</text>
+  <text x="185" y="271" class="head">나눔손글씨 진주 박경아체</text>
+  <text x="185" y="306" class="muted">Regular · 모양 유사도 93.1% · 1글자 비교</text>
+  <text x="185" y="340" class="small">배포처 ↗</text>
+  <text x="71" y="366" class="small">이 결과가 찾던 서체인가요?</text>
+  <rect x="70" y="379" width="1100" height="45" rx="9" fill="#fffefa" stroke="#d4dac6"/>
+  <text x="89" y="408" class="small">○ 일치해요         ○ 비슷해요         ○ 완전히 달라요</text>
+  <rect x="71" y="434" width="150" height="42" rx="8" class="button"/>
+  <text x="104" y="461" font-size="17" font-weight="700">평가 제출</text>
+  <text x="48" y="540" class="head">② 찾지 못했거나 유사도가 낮은 경우</text>
+  <rect x="42" y="560" width="1156" height="317" rx="17" class="panel"/>
+  <text x="72" y="605" class="head">찾으시는 서체를 확인하지 못했어요</text>
+  <text x="72" y="637" class="muted">글자를 직접 입력하거나 더 선명한 이미지로 다시 시도해 주세요.</text>
+  <rect x="70" y="661" width="1100" height="190" rx="12" fill="#f8faf4" stroke="#75816c"/>
+  <text x="91" y="692" font-size="19" font-weight="700">검색 개선에 도움을 주세요</text>
+  <text x="91" y="720" class="small">알고 계신 서체명 (선택)</text>
+  <rect x="280" y="700" width="450" height="30" rx="5" fill="white" stroke="#75816c"/>
+  <rect x="91" y="745" width="20" height="20" fill="white" stroke="#75816c"/>
+  <text x="122" y="762" class="small">업로드한 이미지와 분석 정보 저장에 동의합니다.</text>
+  <rect x="91" y="781" width="158" height="45" rx="8" class="button"/>
+  <text x="107" y="810" font-size="17" font-weight="700">개선 사례 제출</text>
+</svg>

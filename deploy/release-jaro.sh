@@ -22,6 +22,7 @@ flock -n 9
 systemctl is-active nginx jaro-api jaro-connect-tunnel
 systemctl show jaro-api -p Environment --value | grep -F 'KINGSEJONG_HDFS_INITIAL=' >/dev/null
 sudo -v
+sudo install -d -o kingsejong -g kingsejong -m 700 /var/lib/jaro/search-feedback
 
 if [[ ! -d $repo/.git ]]; then
   git clone --no-checkout https://github.com/hannyeee/jaro.git "$repo"

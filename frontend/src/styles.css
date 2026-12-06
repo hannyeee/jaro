@@ -530,6 +530,16 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   font: inherit;
 }
 .glyph-form button:disabled { opacity: .55; cursor: default; }
+.feedback-form { display: grid; gap: 10px; margin-top: 22px; padding: 18px; border: 1px solid #75816c; border-radius: 12px; background: #f8faf4; }
+.feedback-form h3 { margin: 0; font-size: 1rem; }
+.feedback-form p { margin: 0; font-size: .875rem; }
+.feedback-form input[type="text"] { width: 100%; padding: 8px; border: 1px solid #75816c; border-radius: 7px; }
+.feedback-consent { display: flex; align-items: flex-start; gap: 8px; font-size: .875rem; }
+.feedback-form button { justify-self: start; }
+.feedback-form button:disabled { opacity: .55; cursor: default; }
+.rating-question { display: grid; gap: 6px; }
+.rating-options { display: flex; flex-wrap: wrap; gap: 10px 20px; margin: 0; padding: 13px 14px; border: 1px solid #d4dac6; border-radius: 9px; background: #fffefa; }
+.rating-options label { display: inline-flex; align-items: center; gap: 5px; font-size: .875rem; }
 
 .screen-reader-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 

@@ -11,6 +11,13 @@ const ocrStatus = ref('')
 const resultGlyph = ref('')
 const candidates = shallowRef([])
 const searchError = ref("")
+const failureReason = ref('')
+const feedbackConsent = ref(false)
+const suggestedFamily = ref('')
+const feedbackStatus = ref('')
+const sendingFeedback = ref(false)
+const resultRating = ref('')
+const ratingStatus = ref('')
 
 const imageInput = ref(null)
 const chooseButton = ref(null)
@@ -37,7 +44,10 @@ function isDocumentImage(image) {
 }
 
 const showCandidates = computed(() => candidates.value.length > 0 && !scanning.value)
+const weakMatch = computed(() => showCandidates.value && Number.isFinite(candidates.value[0]?.similarity) && candidates.value[0].similarity < 0.35)
+const showFeedback = computed(() => selection.value && !scanning.value && (failureReason.value || weakMatch.value))
 const resultStatus = computed(() => {
+  if (failureReason.value) return ['찾으시는 서체를 확인하지 못했어요', searchError.value || '글자를 읽지 못했어요. 직접 입력하거나 더 선명한 이미지로 다시 시도해 주세요.']
   if (searchError.value) return ['검색할 수 없어요', searchError.value]
   return ['아직 표시할 후보가 없어요', '한글이 담긴 이미지를 올리면 바로 검색해요.']
 })
@@ -135,6 +145,7 @@ async function searchParts(parts, combined = false) {
           ocrStatus.value = `비교할 수 있는 ${batch.compared_glyphs}글자로 검색했어요.`
         }
         announcement.value = '글꼴 후보 ' + candidates.value.length + '개를 찾았어요.'
+        if (!candidates.value.length) failureReason.value = 'no_match'
         return
       }
     }
@@ -154,10 +165,12 @@ async function searchParts(parts, combined = false) {
     candidates.value = combined ? combineCandidates(results) : results[0].candidates
     if (rejectedCrop) ocrStatus.value = `비교할 수 있는 ${results.length}글자로 검색했어요.`
     announcement.value = '글꼴 후보 ' + candidates.value.length + '개를 찾았어요.'
+    if (!candidates.value.length) failureReason.value = 'no_match'
   } catch (error) {
     if (activeSearch !== controller) return
     searchError.value = error instanceof TypeError
       ? '검색 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.' : error.message
+    if (error.status === 422) failureReason.value = 'unindexed'
     announcement.value = searchError.value
   } finally {
     if (activeSearch === controller) {
@@ -183,7 +196,56 @@ function resetSearch() {
   scanning.value = false
   candidates.value = []
   searchError.value = ''
+  failureReason.value = ''
   resultGlyph.value = ''
+  resultRating.value = ''
+  ratingStatus.value = ''
+}
+
+async function submitRating() {
+  if (!showCandidates.value || !resultRating.value || sendingFeedback.value) return
+  sendingFeedback.value = true
+  ratingStatus.value = ''
+  const form = new FormData()
+  form.append('reason', resultRating.value)
+  form.append('candidate_id', candidates.value[0].font_id)
+  form.append('similarity', String(candidates.value[0].similarity))
+  form.append('recognized_text', glyphInput.value || resultGlyph.value)
+  if (resultRating.value === 'different') {
+    form.append('suggested_family', suggestedFamily.value.trim())
+    if (feedbackConsent.value) {
+      form.append('consent', 'true')
+      form.append('image', selection.value.file)
+    }
+  }
+  try {
+    await requestSearch('/api/search/feedback', form)
+    ratingStatus.value = '평가가 접수됐어요. 알려주셔서 감사합니다.'
+  } catch (error) {
+    ratingStatus.value = error.message || '평가를 제출하지 못했어요.'
+  } finally {
+    sendingFeedback.value = false
+  }
+}
+
+async function submitFeedback() {
+  if (!selection.value || !feedbackConsent.value || sendingFeedback.value) return
+  sendingFeedback.value = true
+  feedbackStatus.value = ''
+  const form = new FormData()
+  form.append('image', selection.value.file)
+  form.append('consent', 'true')
+  form.append('reason', failureReason.value || 'low_similarity')
+  form.append('recognized_text', glyphInput.value || resultGlyph.value)
+  form.append('suggested_family', suggestedFamily.value.trim())
+  try {
+    await requestSearch('/api/search/feedback', form)
+    feedbackStatus.value = '개선 사례가 접수됐어요. 확인 후 검색 개선에 활용하겠습니다.'
+  } catch (error) {
+    feedbackStatus.value = error.message || '제출하지 못했어요. 잠시 후 다시 시도해 주세요.'
+  } finally {
+    sendingFeedback.value = false
+  }
 }
 
 async function searchSelected() {
@@ -215,6 +277,7 @@ async function searchSelected() {
   const indexed = glyphRegions.filter(part => part.indexed)
   if (!glyph && (total > 1 || selection.value.documentImage)) {
     if (indexed.length) return void searchParts(indexed, true)
+    failureReason.value = 'unreadable'
     return report('이미지에서 비교할 글자를 읽지 못했어요.')
   }
   const region = glyphRegions.length > 1 && glyphRegions.find(part => part.glyph === glyph)
@@ -230,6 +293,9 @@ function setSelection(next) {
   glyphAnalysis = undefined
   glyphInput.value = ''
   ocrStatus.value = ''
+  feedbackConsent.value = false
+  suggestedFamily.value = ''
+  feedbackStatus.value = ''
 }
 
 async function analyzeImage(image, file, request) {
@@ -251,6 +317,7 @@ async function analyzeImage(image, file, request) {
         void searchParts(indexed, true)
       } else {
         ocrStatus.value = '색인에 있는 글자를 읽지 못했어요. 이미지 속 글자를 직접 입력할 수 있어요.'
+        failureReason.value = 'unreadable'
       }
     } else {
       ocrStatus.value = ''
@@ -259,7 +326,10 @@ async function analyzeImage(image, file, request) {
     return total
   } catch {
     if (isCurrent() && revision === glyphRevision) {
-      if (documentImage) ocrStatus.value = '이미지에서 비교할 글자를 읽지 못했어요.'
+      if (documentImage) {
+        ocrStatus.value = '이미지에서 비교할 글자를 읽지 못했어요.'
+        failureReason.value = 'unreadable'
+      }
       else {
         ocrStatus.value = ''
         void searchParts([{ file }])
@@ -541,6 +611,35 @@ onBeforeUnmount(() => {
                :aria-label="candidate.family + ' 공식 배포처'">배포처 ↗</a>
           </li>
         </ol>
+        <form v-if="showCandidates" class="feedback-form" @submit.prevent="submitRating">
+          <div class="rating-question">
+            <h3>이 결과가 찾던 서체인가요?</h3>
+            <p>1위 · {{ candidates[0].family }} · 모양 유사도 {{ shapeSimilarity(candidates[0]) }}<template v-if="candidates[0].comparedGlyphs"> · {{ candidates[0].compared_glyphs ?? candidates[0].matches }}글자 비교</template></p>
+          </div>
+          <fieldset class="rating-options">
+            <legend class="screen-reader-only">검색 결과 평가</legend>
+            <label><input v-model="resultRating" type="radio" value="matched" name="result-rating"> 일치해요</label>
+            <label><input v-model="resultRating" type="radio" value="similar" name="result-rating"> 비슷해요</label>
+            <label><input v-model="resultRating" type="radio" value="different" name="result-rating"> 완전히 달라요</label>
+          </fieldset>
+          <template v-if="resultRating === 'different'">
+            <label for="rating-family">알고 있는 서체명 (선택)</label>
+            <input id="rating-family" v-model="suggestedFamily" maxlength="120" type="text">
+            <label class="feedback-consent"><input v-model="feedbackConsent" type="checkbox"> 검색 개선을 위해 올린 이미지와 분석 결과를 저장하는 데 동의합니다.</label>
+          </template>
+          <button class="button button-primary" type="submit" :disabled="!resultRating || sendingFeedback || ratingStatus.startsWith('평가가 접수')">{{ sendingFeedback ? '제출 중…' : '평가 제출' }}</button>
+          <p role="status" aria-live="polite">{{ ratingStatus }}</p>
+        </form>
+        <p v-if="weakMatch" class="file-hint">닮은 서체를 확실하게 찾지 못했어요. 이미지 상태나 보유한 서체 범위 때문일 수 있어요.</p>
+        <form v-if="showFeedback && !showCandidates" class="feedback-form" @submit.prevent="submitFeedback">
+          <h3>검색 개선에 도움을 주세요</h3>
+          <p>찾으시는 서체를 확인하지 못했어요. 보내주신 사례를 검토해 검색을 개선하겠습니다.</p>
+          <label for="suggested-family">알고 계신 서체명 (선택)</label>
+          <input id="suggested-family" v-model="suggestedFamily" maxlength="120" type="text">
+          <label class="feedback-consent"><input v-model="feedbackConsent" type="checkbox"> 검색 개선을 위해 업로드한 이미지와 분석 정보를 저장하는 데 동의합니다.</label>
+          <button class="button button-primary" type="submit" :disabled="!feedbackConsent || sendingFeedback || !!feedbackStatus && feedbackStatus.startsWith('개선 사례가')">{{ sendingFeedback ? '제출 중…' : '개선 사례 제출' }}</button>
+          <p role="status" aria-live="polite">{{ feedbackStatus }}</p>
+        </form>
       </section>
 
       <p class="screen-reader-only" role="status">{{ announcement }}</p>
