@@ -170,7 +170,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   background:
     linear-gradient(#496b4530 1px, transparent 1px),
     linear-gradient(90deg, #496b4530 1px, transparent 1px),
-    linear-gradient(120deg, #b7d4ac 0%, #dce9ce 53%, #faf6ea 100%);
+    linear-gradient(120deg, #e1f3a6 0%, #e1f3a673 55%, #faf6ea 100%);
   background-position: center;
   background-size: 23px 23px, 23px 23px, auto;
   box-shadow: 0 13px 26px #303b1e1b;
@@ -301,12 +301,17 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
 #upload-title { width: fit-content; }
 #upload-title:focus-visible { outline: 2px solid #4b620b; outline-offset: 4px; border-radius: 2px; }
 
+.upload-panel, .upload-area, .upload-panel .preview-image {
+  border-width: 1px;
+  border-color: #39725166;
+}
+
 .upload-area {
   display: grid;
   min-height: var(--upload-min-height);
   margin-top: 16px;
   padding: 12px;
-  border: 2px dashed #397251;
+  border: 1px dashed #39725166;
   border-radius: 13px;
   background: var(--fresh-cream);
   transition: background .24s, border-color .24s, box-shadow .24s;
@@ -362,7 +367,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   aspect-ratio: var(--image-ratio);
   box-shadow: 0 4px 10px #69413220, inset 0 1px 0 #ffffffcc;
   overflow: hidden;
-  border: 2px solid #397251;
+  border: 1px solid #39725166;
   border-radius: 8px;
 }
 
@@ -599,4 +604,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   max-height: 4.5rem;
   object-fit: contain;
   object-position: left center;
+  padding: 8px 10px;
+  background: #fffefa;
+  border: 1px solid #dbe1d4;
+  border-radius: 8px;
 }
