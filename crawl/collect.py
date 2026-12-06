@@ -107,6 +107,16 @@ class Web:
                     raise ValueError(f"Download exceeds {max_bytes} bytes: {url}")
             return bytes(chunks), response.headers.get("Content-Type", "")
 
+    def validators(self, url: str):
+        approved_url(url)
+        with self.session.head(url, timeout=(8, 15), allow_redirects=True) as response:
+            approved_url(response.url)
+            if response.status_code in {405, 501}:
+                return {}
+            response.raise_for_status()
+            return {name: response.headers[name] for name in ("ETag", "Last-Modified")
+                    if response.headers.get(name)}
+
     def noonnu(self, url: str):
         if not self.robots_loaded:
             data, _ = self.get(f"{NOONNU}/robots.txt", noonnu=True)
@@ -307,7 +317,8 @@ def save_license(folder: Path, official_text: str, path: PurePosixPath | None, l
     return license_file
 
 
-def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False, baseline=(), approved_urls=None) -> int:
+def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
+            baseline=(), approved_urls=None, refresh_approved=False) -> int:
     output.mkdir(parents=True, exist_ok=True)
     with FileLock(str(output / ".crawl.lock"), timeout=5):
         catalog = output / "sources.csv"
@@ -324,6 +335,7 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
         existing_urls = {row["source_url"] for row in rows}
         existing_pages = {row["noonnu_url"] for row in rows}
         license_cache = {}
+        license_validators = {}
         added = failed = 0
         attempted = set()
         pending = [
@@ -336,13 +348,38 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
                 break
             url = requests.utils.requote_uri(source.download_url)
             previous = state.get(url, {})
-            if url in attempted or previous.get("status") in {"success", "manual_review"}:
+            if url in attempted or previous.get("status") == "manual_review":
                 continue
-            if not previous and (url in existing_urls or naver and source.noonnu_url in existing_pages):
+            known_url = url in existing_urls or previous.get("status") == "success"
+            if not refresh_approved and (previous.get("status") == "success" or (
+                    not previous and (url in existing_urls or naver and source.noonnu_url in existing_pages))):
                 continue
             attempted.add(url)
+            validators = {}
+            refreshed = previous.get("refreshing", False)
+            if refresh_approved:
+                try:
+                    if source.license_url not in license_validators:
+                        license_validators[source.license_url] = web.validators(source.license_url)
+                    validators = {prefix: header for prefix, header in (
+                        ("font", web.validators(url)), ("license", license_validators[source.license_url]),
+                    ) if header}
+                except (requests.RequestException, ValueError) as error:
+                    failed += 1
+                    print(f"{source.family}: could not check publisher headers: {error}", file=sys.stderr)
+                    continue
+                saved = previous.get("validators", {})
+                refreshed = refreshed or bool(known_url and validators and saved and validators != saved)
+                if known_url and previous.get("status") not in {"failed", "pending"} and not refreshed:
+                    if validators and validators != saved:
+                        state[url] = dict(previous, source=source.__dict__, naver=naver, status="success",
+                                          failures=0, validators=validators)
+                        write_atomic(state_path, json.dumps(state, ensure_ascii=False).encode("utf-8"))
+                    continue
             now = datetime.now(timezone.utc).isoformat(timespec="seconds")
             record = dict(source=source.__dict__, naver=naver, attempted_at=now)
+            if refresh_approved:
+                record.update(validators=validators, refreshing=refreshed)
             # Persist the pending URL before writing rows so interrupted ZIPs can resume.
             state[url] = dict(record, status="failed", failures=previous.get("failures", 0))
             write_atomic(state_path, json.dumps(state, ensure_ascii=False).encode("utf-8"))
@@ -350,6 +387,11 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
                 for source_url in (source.publisher_url, source.license_url, url):
                     approved_url(source_url)
                 web.verify(source)
+                if refresh_approved and source.license_url not in license_cache:
+                    terms = web.license_text(source.license_url)
+                    if not re.search(r"SIL OPEN FONT LICENSE[,\s]+VERSION\s+1\.1", terms, re.I):
+                        raise ValueError("Approved staging requires a current OFL 1.1 license")
+                    license_cache[source.license_url] = terms
                 package, _ = web.get(url, MAX_FONT_BYTES)
                 fonts, licenses, errors = read_package(package)
                 pending_fonts = False
@@ -370,7 +412,7 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
                         errors.append(f"{member.path}: {error}")
                         continue
                     signature = (key(family), key(style))
-                    if digest in hashes or signature in signatures:
+                    if digest in hashes or (signature in signatures and not refreshed):
                         print(f"Skip duplicate: {family} [{style}]")
                         continue
                     if added >= limit:
@@ -416,6 +458,8 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
                 if errors:
                     raise ValueError("\n".join(errors))
                 state[url] = dict(record, status="pending" if pending_fonts else "success", failures=0)
+                if refresh_approved and not pending_fonts:
+                    state[url].pop("refreshing", None)
             except (requests.RequestException, TTLibError, ValueError, KeyError, OSError, BadZipFile, RuntimeError) as error:
                 failed += 1
                 failures = previous.get("failures", 0) + 1
@@ -456,6 +500,7 @@ def main() -> int:
     download.add_argument("manifest", type=Path)
     download.add_argument("--baseline", type=Path, help="Also deduplicate against an existing catalog")
     download.add_argument("--limit", type=int, default=sys.maxsize, help="Maximum new files from this manifest")
+    download.add_argument("--refresh-approved", action="store_true", help="Recheck approved OFL raw-staging sources")
     naver = commands.add_parser("collect-naver", help="Match one Noonnu page against Naver's official catalog")
     naver.add_argument("--page", type=int, default=1)
     naver.add_argument("--pages", type=int, default=1, help="Number of consecutive search pages to scan")
@@ -505,6 +550,8 @@ def main() -> int:
             data = json.loads(args.manifest.read_text(encoding="utf-8-sig"))
             if not isinstance(data, list):
                 raise ValueError("Manifest must be a JSON array")
+            if args.refresh_approved and args.output.name != "raw-staging":
+                raise ValueError("--refresh-approved is limited to a raw-staging directory")
             sources = [Source(**entry) for entry in data]
             baseline = []
             if args.baseline is not None:
@@ -514,8 +561,9 @@ def main() -> int:
                         raise ValueError("Baseline catalog is missing deduplication columns")
                     baseline = list(reader)
             approved_urls = ({requests.utils.requote_uri(source.download_url) for source in sources}
-                             if args.limit != sys.maxsize else None)
-            return collect(web, sources, args.output, args.limit, baseline=baseline, approved_urls=approved_urls)
+                             if args.limit != sys.maxsize or args.refresh_approved else None)
+            return collect(web, sources, args.output, args.limit, baseline=baseline, approved_urls=approved_urls,
+                           refresh_approved=args.refresh_approved)
         except (requests.RequestException, OSError, TypeError, ValueError, KeyError) as error:
             print(error, file=sys.stderr)
             return 1

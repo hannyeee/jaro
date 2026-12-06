@@ -1,0 +1,242 @@
+[
+  {
+    "family": "SUIT",
+    "noonnu_name": "수트",
+    "noonnu_url": "https://noonnu.cc/font_page/845",
+    "manufacturer": "SUNN YOUN",
+    "publisher_url": "https://github.com/sun-typeface/SUIT",
+    "download_url": "https://raw.githubusercontent.com/sun-typeface/SUIT/main/fonts/static/ttf/SUIT-Regular.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/sun-typeface/SUIT/main/LICENSE"
+  },
+  {
+    "family": "SUIT",
+    "noonnu_name": "수트",
+    "noonnu_url": "https://noonnu.cc/font_page/845",
+    "manufacturer": "SUNN YOUN",
+    "publisher_url": "https://github.com/sun-typeface/SUIT",
+    "download_url": "https://raw.githubusercontent.com/sun-typeface/SUIT/main/fonts/static/ttf/SUIT-Medium.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/sun-typeface/SUIT/main/LICENSE"
+  },
+  {
+    "family": "SUIT",
+    "noonnu_name": "수트",
+    "noonnu_url": "https://noonnu.cc/font_page/845",
+    "manufacturer": "SUNN YOUN",
+    "publisher_url": "https://github.com/sun-typeface/SUIT",
+    "download_url": "https://raw.githubusercontent.com/sun-typeface/SUIT/main/fonts/static/ttf/SUIT-Bold.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/sun-typeface/SUIT/main/LICENSE"
+  },
+  {
+    "family": "함렛",
+    "noonnu_name": "함렛",
+    "noonnu_url": "https://noonnu.cc/font_page/757",
+    "manufacturer": "Hypertype",
+    "publisher_url": "https://github.com/hyper-type/hahmlet",
+    "download_url": "https://raw.githubusercontent.com/hyper-type/hahmlet/master/fonts/ttf/Hahmlet-Regular.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/hyper-type/hahmlet/master/OFL.txt"
+  },
+  {
+    "family": "함렛",
+    "noonnu_name": "함렛",
+    "noonnu_url": "https://noonnu.cc/font_page/757",
+    "manufacturer": "Hypertype",
+    "publisher_url": "https://github.com/hyper-type/hahmlet",
+    "download_url": "https://raw.githubusercontent.com/hyper-type/hahmlet/master/fonts/ttf/Hahmlet-Medium.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/hyper-type/hahmlet/master/OFL.txt"
+  },
+  {
+    "family": "함렛",
+    "noonnu_name": "함렛",
+    "noonnu_url": "https://noonnu.cc/font_page/757",
+    "manufacturer": "Hypertype",
+    "publisher_url": "https://github.com/hyper-type/hahmlet",
+    "download_url": "https://raw.githubusercontent.com/hyper-type/hahmlet/master/fonts/ttf/Hahmlet-Bold.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/hyper-type/hahmlet/master/OFL.txt"
+  },
+  {
+    "family": "나눔명조",
+    "noonnu_name": "나눔명조",
+    "noonnu_url": "https://noonnu.cc/font_page/41",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/font",
+    "download_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanummyeongjo/NanumMyeongjo-Regular.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanummyeongjo/OFL.txt"
+  },
+  {
+    "family": "나눔고딕",
+    "noonnu_name": "나눔고딕",
+    "noonnu_url": "https://noonnu.cc/font_page/39",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/font",
+    "download_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanumgothic/NanumGothic-Regular.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanumgothic/OFL.txt"
+  },
+  {
+    "family": "본명조",
+    "noonnu_name": "본명조 (Source Han Serif)",
+    "noonnu_url": "https://noonnu.cc/font_page/35",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-serif",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/OTF/Korean/SourceHanSerifK-Regular.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/LICENSE.txt"
+  },
+  {
+    "family": "본고딕",
+    "noonnu_name": "본고딕 (Source Han Sans)",
+    "noonnu_url": "https://noonnu.cc/font_page/34",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-sans",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/Korean/SourceHanSansK-Regular.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/LICENSE.txt"
+  },
+  {
+    "family": "나눔명조",
+    "noonnu_name": "나눔명조",
+    "noonnu_url": "https://noonnu.cc/font_page/41",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/font",
+    "download_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanummyeongjo/NanumMyeongjo-Bold.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanummyeongjo/OFL.txt"
+  },
+  {
+    "family": "나눔고딕",
+    "noonnu_name": "나눔고딕",
+    "noonnu_url": "https://noonnu.cc/font_page/39",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/font",
+    "download_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanumgothic/NanumGothic-Bold.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/nanumgothic/OFL.txt"
+  },
+  {
+    "family": "본명조",
+    "noonnu_name": "본명조 (Source Han Serif)",
+    "noonnu_url": "https://noonnu.cc/font_page/35",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-serif",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/OTF/Korean/SourceHanSerifK-ExtraLight.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/LICENSE.txt"
+  },
+  {
+    "family": "본명조",
+    "noonnu_name": "본명조 (Source Han Serif)",
+    "noonnu_url": "https://noonnu.cc/font_page/35",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-serif",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/OTF/Korean/SourceHanSerifK-Light.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/LICENSE.txt"
+  },
+  {
+    "family": "본명조",
+    "noonnu_name": "본명조 (Source Han Serif)",
+    "noonnu_url": "https://noonnu.cc/font_page/35",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-serif",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/OTF/Korean/SourceHanSerifK-Medium.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/LICENSE.txt"
+  },
+  {
+    "family": "본명조",
+    "noonnu_name": "본명조 (Source Han Serif)",
+    "noonnu_url": "https://noonnu.cc/font_page/35",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-serif",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/OTF/Korean/SourceHanSerifK-SemiBold.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/LICENSE.txt"
+  },
+  {
+    "family": "본명조",
+    "noonnu_name": "본명조 (Source Han Serif)",
+    "noonnu_url": "https://noonnu.cc/font_page/35",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-serif",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/OTF/Korean/SourceHanSerifK-Bold.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/LICENSE.txt"
+  },
+  {
+    "family": "본명조",
+    "noonnu_name": "본명조 (Source Han Serif)",
+    "noonnu_url": "https://noonnu.cc/font_page/35",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-serif",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/OTF/Korean/SourceHanSerifK-Heavy.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-serif/release/LICENSE.txt"
+  },
+  {
+    "family": "본고딕",
+    "noonnu_name": "본고딕 (Source Han Sans)",
+    "noonnu_url": "https://noonnu.cc/font_page/34",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-sans",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/Korean/SourceHanSansK-ExtraLight.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/LICENSE.txt"
+  },
+  {
+    "family": "본고딕",
+    "noonnu_name": "본고딕 (Source Han Sans)",
+    "noonnu_url": "https://noonnu.cc/font_page/34",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-sans",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/Korean/SourceHanSansK-Light.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/LICENSE.txt"
+  },
+  {
+    "family": "본고딕",
+    "noonnu_name": "본고딕 (Source Han Sans)",
+    "noonnu_url": "https://noonnu.cc/font_page/34",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-sans",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/Korean/SourceHanSansK-Normal.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/LICENSE.txt"
+  },
+  {
+    "family": "본고딕",
+    "noonnu_name": "본고딕 (Source Han Sans)",
+    "noonnu_url": "https://noonnu.cc/font_page/34",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-sans",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/Korean/SourceHanSansK-Medium.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/LICENSE.txt"
+  },
+  {
+    "family": "본고딕",
+    "noonnu_name": "본고딕 (Source Han Sans)",
+    "noonnu_url": "https://noonnu.cc/font_page/34",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-sans",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/Korean/SourceHanSansK-Bold.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/LICENSE.txt"
+  },
+  {
+    "family": "본고딕",
+    "noonnu_name": "본고딕 (Source Han Sans)",
+    "noonnu_url": "https://noonnu.cc/font_page/34",
+    "manufacturer": "GoogleXAdobe",
+    "publisher_url": "https://github.com/adobe-fonts/source-han-sans",
+    "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/Korean/SourceHanSansK-Heavy.otf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/LICENSE.txt"
+  }
+]

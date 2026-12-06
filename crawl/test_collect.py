@@ -14,6 +14,7 @@ from zipfile import ZipFile, ZipInfo
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
+from fontTools.ttLib import TTFont
 import requests
 
 from crawl import collect as collector
@@ -118,6 +119,36 @@ class CollectorTests(unittest.TestCase):
             clock.now.return_value = datetime(2026, 12, 4, tzinfo=timezone.utc)
             code = collector.main()
         return code, errors.getvalue()
+
+    def test_staging_downloads_new_and_changed_bytes_without_replacing_original(self):
+        output = self.root / "raw-staging"
+        source = self.regular
+        with TTFont(BytesIO(self.regular_bytes)) as font:
+            font["head"].fontRevision = 2.0
+            revised = BytesIO()
+            font.recalcTimestamp = False
+            font.save(revised)
+        web = collector.Web(requests.Session())
+        self.addCleanup(web.session.close)
+        license_text = "SIL OPEN FONT LICENSE Version 1.1"
+        with (patch.object(web, "verify"), patch.object(web, "license_text", return_value=license_text),
+              patch.object(web, "get", return_value=(self.regular_bytes, "font/ttf")) as download,
+              patch.object(web, "validators", return_value={"ETag": "one"}) as validators,
+              redirect_stdout(StringIO())):
+            options = dict(approved_urls={source.download_url}, refresh_approved=True)
+            self.assertEqual(collector.collect(web, [source], output, 1, **options), 0)
+            self.assertEqual(collector.collect(web, [source], output, 1, **options), 0)
+            self.assertEqual(download.call_count, 1)
+            validators.return_value = {"ETag": "two"}
+            download.return_value = (revised.getvalue(), "font/ttf")
+            self.assertEqual(collector.collect(web, [source], output, 1, **options), 0)
+            self.assertEqual(collector.collect(web, [source], output, 1, **options), 0)
+            self.assertEqual(download.call_count, 2)
+        _, rows = collector.read_catalog(output / "sources.csv")
+        self.assertEqual({r["sha256"] for r in rows}, {
+            sha256(self.regular_bytes).hexdigest(), sha256(revised.getvalue()).hexdigest(),
+        })
+        self.assertEqual(len(list((output / "registrations").glob("*.json"))), 2)
 
     def test_same_input_produces_identical_output_on_three_clean_runs(self):
         expected = {}
