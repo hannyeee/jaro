@@ -1,5 +1,6 @@
 <script setup>
 import emptyMascot from './assets/empty-mascot.svg'
+import searchMascot from './assets/search-mascot.svg'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { maxSearchGlyphs } from './search-limits.js'
 
@@ -456,7 +457,7 @@ async function showSample() {
     canvas.width = 960
     canvas.height = 540
     const context = canvas.getContext('2d')
-    context.fillStyle = '#f1f8d8'
+    context.fillStyle = '#faf9f5'
     context.fillRect(0, 0, canvas.width, canvas.height)
     context.fillStyle = '#1e3f2b'
     context.font = font
@@ -600,21 +601,16 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="scanning" class="result-status search-loading">
-          <span class="search-writing" aria-hidden="true">
-            <span class="writing-line writing-line-top"></span>
-            <span class="writing-line writing-line-turn"></span>
-            <span class="writing-line writing-line-stem"></span>
-            <span class="writing-line writing-line-arm"></span>
-          </span>
+          <img class="search-mascot" :src="searchMascot" alt="">
           <p class="status-title">검색중입니다.</p>
           <div class="search-dots" aria-hidden="true">
-            <span v-for="dot in 10" :key="dot" :style="{ '--dot-order': dot - 1 }"></span>
+            <span v-for="dot in 10" :key="dot" :style="{ '--dot-order': dot }"></span>
           </div>
         </div>
 
         <div v-else-if="failureReason || (!selection && !searchError)" class="empty-result-box">
           <h3 class="empty-title">{{ selection ? '검색 결과 없음' : '어떤 글꼴인지 찾아볼까요?' }}</h3>
-          <img class="empty-mascot" :src="emptyMascot" alt="">
+          <img v-if="failureReason" class="empty-mascot" :src="emptyMascot" alt="">
           <p v-if="selection" class="empty-desc">
             {{ failureReason === 'unindexed' ? searchError : '글자가 너무 흐리거나 겹쳐 있으면 인식이 어려워요.' }}<br>
             <strong>글자 1~3개만 또렷하게 잘라서</strong> 다시 올려주시겠어요?

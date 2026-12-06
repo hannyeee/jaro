@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="44 12 196 148" fill="none">
+  <path d="M74 115C74 72 91 44 108 44C121 44 131 61 138 82L74 115Z" fill="#1E3F2B" stroke="#162E20" stroke-width="3.5" stroke-linejoin="round"/>
+
+    <!-- 앞쪽 메인 봉우리 캐릭터 몸통 (올리브 그린) -->
+    <path d="M62 115C62 84 89 32 122 32C155 32 182 84 182 115C182 127 156 132 122 132C88 132 62 127 62 115Z" fill="#8FA86B" stroke="#162E20" stroke-width="3.5" stroke-linejoin="round"/>
+
+    <!-- 아장아장 발 -->
+    <path d="M97 131C97 141 103 146 109 146C115 146 118 140 118 132" fill="#1E3F2B" stroke="#162E20" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M126 132C126 140 129 146 135 146C141 146 147 141 147 131" fill="#1E3F2B" stroke="#162E20" stroke-width="3.5" stroke-linecap="round"/>
+
+    <circle cx="110" cy="73" r="3.2" fill="#162e20"/>
+  <circle cx="134" cy="73" r="3.2" fill="#162e20"/>
+  <path d="M112 83Q122 98 132 83" stroke="#162e20" stroke-width="3" stroke-linecap="round"/>
+  <path class="search-arm" d="M149 104Q177 116 210 94" stroke="#162e20" stroke-width="4" stroke-linecap="round"/>
+  <style>
+    .search-grip, .search-arm { animation: inspect 1.8s linear infinite; }
+    .search-arm { transform-origin: 149px 104px; }
+    @keyframes inspect {
+      0%, 100% { transform: translate(0, -5px); }
+      12.5% { transform: translate(3.5px, -3.5px); }
+      25% { transform: translate(5px, 0); }
+      37.5% { transform: translate(3.5px, 3.5px); }
+      50% { transform: translate(0, 5px); }
+      62.5% { transform: translate(-3.5px, 3.5px); }
+      75% { transform: translate(-5px, 0); }
+      87.5% { transform: translate(-3.5px, -3.5px); }
+    }
+    @media (prefers-reduced-motion: reduce) { .search-grip, .search-arm { animation: none; } }
+  </style>
+  <g class="search-grip">
+  <path d="M200 82l17 20" stroke="#162e20" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="187" cy="67" r="20" fill="#f1f8d8" stroke="#162e20" stroke-width="5"/>
+  <path d="M176 65q3-9 12-9" stroke="#8fa86b" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="210" cy="94" r="5" fill="#8fa86b" stroke="#162e20" stroke-width="2.5"/>
+  </g>
+</svg>
