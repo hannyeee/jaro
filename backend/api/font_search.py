@@ -131,7 +131,13 @@ def search_multi(image: Annotated[list[UploadFile], File()], glyph: Annotated[li
 
 @router.get("/search/preview/{font_id}", response_class=Response)
 def candidate_preview(font_id: str, text: str, lines: Literal["1", "2"] = "2"):
-    if not re.fullmatch(r"[a-f0-9]{64}", font_id) or not re.fullmatch(r"[가-힣 .,]{1,64}", text) or not text.strip():
+    if (
+        not re.fullmatch(r"[a-f0-9]{64}", font_id)
+        or len(text) > 64
+        or not re.fullmatch(r"[가-힣 .,?]+(?:\n[가-힣 .,?]+)?", text)
+        or not all(line.strip() for line in text.splitlines())
+        or (lines == "1" and "\n" in text)
+    ):
         raise HTTPException(422, "Invalid font preview")
     font_root = DATA_ROOT / "fonts"
     try:
@@ -158,11 +164,11 @@ def candidate_preview(font_id: str, text: str, lines: Literal["1", "2"] = "2"):
         if not raw or len(raw) > 33554432 or sha256(raw).hexdigest() != font_id:
             raise HTTPException(404, "Font preview unavailable")
         coverage = freetype.Face.from_bytes(raw)
-        if any(char != " " and not coverage.get_char_index(ord(char)) for char in set(text)):
+        if any(not char.isspace() and not coverage.get_char_index(ord(char)) for char in set(text)):
             raise HTTPException(404, "Font does not support the preview text")
         face = ImageFont.truetype(BytesIO(raw), 64)
         rendered_text = text
-        if lines == "2" and len(text) > 24 and " " in text:
+        if lines == "2" and "\n" not in text and len(text) > 24 and " " in text:
             midpoint = len(text) // 2
             split_at = min((i for i, char in enumerate(text) if char == " "), key=lambda i: abs(i - midpoint))
             rendered_text = text[:split_at] + "\n" + text[split_at + 1:]
