@@ -10,6 +10,8 @@ const sampleGlyph = '가'
 const glyphInput = ref('')
 const ocrStatus = ref('')
 const resultGlyph = ref('')
+const longDocument = ref(false)
+const candidateText = computed(() => longDocument.value ? '오후 네 시의 햇살은 언제나 낡은 서점의 가장 낮은 책장부터 붉게 물들였다.' : resultGlyph.value)
 const candidates = shallowRef([])
 const searchError = ref("")
 const failureReason = ref('')
@@ -291,6 +293,7 @@ function setSelection(next) {
   if (selection.value) URL.revokeObjectURL(selection.value.src)
   selection.value = next
   glyphRegions = []
+  longDocument.value = false
   glyphAnalysis = undefined
   glyphInput.value = ''
   ocrStatus.value = ''
@@ -309,6 +312,7 @@ async function analyzeImage(image, file, request) {
     const { parts, total } = await recognizeGlyphs(image)
     if (!isCurrent()) return
     glyphRegions = parts
+    longDocument.value = total >= 40
     if (revision !== glyphRevision) return total
     if (total > 1 || documentImage) {
       const indexed = parts.filter(part => part.indexed)
@@ -634,6 +638,10 @@ onBeforeUnmount(() => {
             </div>
             <a class="candidate-source" :href="candidate.source_url" target="_blank" rel="noopener noreferrer"
                :aria-label="candidate.family + ' 공식 배포처'">배포처 ↗</a>
+            <img v-if="candidateText" :key="candidateText" class="candidate-text-preview"
+                 :src="`/api/search/preview/${candidate.font_id}?text=${encodeURIComponent(candidateText)}`"
+                 :alt="`${candidate.family} 서체로 쓴 ${candidateText}`"
+                 @error="$event.target.hidden = true">
           </li>
         </ol>
         <form v-if="showCandidates" class="feedback-form" @submit.prevent="submitRating">

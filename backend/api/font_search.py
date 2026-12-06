@@ -1,20 +1,32 @@
 """HTTP contract for the local Hangul font search."""
 
+import csv
 import logging
+import os
+import re
+from hashlib import sha256
+from io import BytesIO
+from pathlib import PurePosixPath
+from urllib.parse import urlsplit, urlunsplit
 from typing import Annotated
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
+from fastapi.responses import Response
+from PIL import Image, ImageDraw, ImageFont
 from pyarrow import ArrowException
+from backend.search.connect_index import connect_session
 
 from backend.search.font_search import (
     CaptureError,
+    DATA_ROOT,
     MAX_IMAGE_BYTES,
     UnindexedGlyph,
     capture_feature,
     search_font_matches,
     search_multi_font_matches,
 )
+import freetype
 from batch.glyph_features import normalize_glyph
 
 router = APIRouter(prefix="/api")
@@ -115,3 +127,54 @@ def search_multi(image: Annotated[list[UploadFile], File()], glyph: Annotated[li
         logger.warning("Could not query the font index", exc_info=True)
         raise HTTPException(503, "글꼴 인덱스를 읽을 수 없어요.") from error
     return {"glyph": selected, "compared_glyphs": total, "candidates": results}
+
+
+@router.get("/search/preview/{font_id}", response_class=Response)
+def candidate_preview(font_id: str, text: str):
+    if not re.fullmatch(r"[a-f0-9]{64}", font_id) or not re.fullmatch(r"[가-힣 .]{1,64}", text) or not text.strip():
+        raise HTTPException(422, "Invalid font preview")
+    font_root = DATA_ROOT / "fonts"
+    try:
+        with (font_root / "sources.csv").open(encoding="utf-8-sig", newline="") as catalog:
+            source = next((row for row in csv.DictReader(catalog) if row["sha256"] == font_id), None)
+        if source is None:
+            raise HTTPException(404, "Font preview unavailable")
+        relative = PurePosixPath(source["file"])
+        if relative.is_absolute() or ".." in relative.parts or any(char in str(relative) for char in "\\*?[]{}%#"):
+            raise HTTPException(404, "Font preview unavailable")
+        endpoint = os.getenv("KINGSEJONG_SPARK_CONNECT")
+        if endpoint:
+            initial = urlsplit(os.environ["KINGSEJONG_HDFS_INITIAL"])
+            root = PurePosixPath(initial.path).parent.parent / "fonts"
+            uri = urlunsplit((initial.scheme, initial.netloc, str(root / relative), "", ""))
+            row = connect_session(endpoint).read.format("binaryFile").load(uri).where("length <= 33554432").select("content").first()
+            raw = bytes(row.content) if row else b""
+        else:
+            path = (font_root / relative).resolve()
+            if not path.is_relative_to(font_root.resolve()):
+                raise HTTPException(404, "Font preview unavailable")
+            with path.open("rb") as file:
+                raw = file.read(33554433)
+        if not raw or len(raw) > 33554432 or sha256(raw).hexdigest() != font_id:
+            raise HTTPException(404, "Font preview unavailable")
+        coverage = freetype.Face.from_bytes(raw)
+        if any(char != " " and not coverage.get_char_index(ord(char)) for char in set(text)):
+            raise HTTPException(404, "Font does not support the preview text")
+        face = ImageFont.truetype(BytesIO(raw), 64)
+        lines = text
+        if len(text) > 24 and " " in text:
+            midpoint = len(text) // 2
+            split_at = min((i for i, char in enumerate(text) if char == " "), key=lambda i: abs(i - midpoint))
+            lines = text[:split_at] + "\n" + text[split_at + 1:]
+        measure = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+        left, top, right, bottom = measure.multiline_textbbox((0, 0), lines, font=face, spacing=12)
+        canvas = Image.new("RGBA", (right - left + 16, bottom - top + 16))
+        ImageDraw.Draw(canvas).multiline_text((8 - left, 8 - top), lines, font=face, spacing=12, fill="#1e3f2b")
+        output = BytesIO()
+        canvas.save(output, format="PNG")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.warning("Could not render candidate preview", exc_info=True)
+        raise HTTPException(404, "Font preview unavailable") from None
+    return Response(output.getvalue(), media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})

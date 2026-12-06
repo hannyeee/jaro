@@ -589,3 +589,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
 }
 
 .rating-options input { accent-color: var(--fresh-coral); }
+
+.candidate-text-preview {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  max-width: 100%;
+  width: auto;
+  height: auto;
+  max-height: 4.5rem;
+  object-fit: contain;
+  object-position: left center;
+}
