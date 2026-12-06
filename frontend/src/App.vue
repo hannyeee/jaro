@@ -222,10 +222,13 @@ async function submitRating() {
     }
   }
   try {
-    await requestSearch('/api/search/feedback', form)
-    ratingStatus.value = '평가가 접수됐어요. 알려주셔서 감사합니다.'
+    const response = await requestSearch('/api/search/feedback', form)
+    ratingStatus.value = response?.message?.startsWith('서체 수집 요청')
+      ? response.message : '평가가 접수됐어요. 알려주셔서 감사합니다.'
   } catch (error) {
-    ratingStatus.value = error.message || '평가를 제출하지 못했어요.'
+    ratingStatus.value = error instanceof TypeError
+      ? '접수 서버에 연결할 수 없어요. 입력한 내용을 그대로 두었으니 잠시 후 다시 제출해 주세요.'
+      : error.message || '평가를 제출하지 못했어요.'
   } finally {
     sendingFeedback.value = false
   }
@@ -242,10 +245,12 @@ async function submitFeedback() {
   form.append('recognized_text', glyphInput.value || resultGlyph.value)
   form.append('suggested_family', suggestedFamily.value.trim())
   try {
-    await requestSearch('/api/search/feedback', form)
-    feedbackStatus.value = '개선 사례가 접수됐어요. 확인 후 검색 개선에 활용하겠습니다.'
+    const response = await requestSearch('/api/search/feedback', form)
+    feedbackStatus.value = response?.message || '개선 사례가 접수됐어요.'
   } catch (error) {
-    feedbackStatus.value = error.message || '제출하지 못했어요. 잠시 후 다시 시도해 주세요.'
+    feedbackStatus.value = error instanceof TypeError
+      ? '접수 서버에 연결할 수 없어요. 입력한 내용을 그대로 두었으니 잠시 후 다시 제출해 주세요.'
+      : error.message || '제출하지 못했어요. 잠시 후 다시 시도해 주세요.'
   } finally {
     sendingFeedback.value = false
   }
@@ -656,21 +661,21 @@ onBeforeUnmount(() => {
             <label><input v-model="resultRating" type="radio" value="different" name="result-rating"> 완전히 달라요</label>
           </fieldset>
           <template v-if="resultRating === 'different'">
-            <label for="rating-family">알고 있는 서체명 (선택)</label>
+            <label for="rating-family">수집을 요청할 서체명 (선택)</label>
             <input id="rating-family" v-model="suggestedFamily" maxlength="120" type="text">
             <label class="feedback-consent"><input v-model="feedbackConsent" type="checkbox"> 검색 개선을 위해 올린 이미지와 분석 결과를 저장하는 데 동의합니다.</label>
           </template>
-          <button class="button button-primary" type="submit" :disabled="!resultRating || sendingFeedback || ratingStatus.startsWith('평가가 접수')">{{ sendingFeedback ? '제출 중…' : '평가 제출' }}</button>
+          <button class="button button-primary" type="submit" :disabled="!resultRating || sendingFeedback || ratingStatus.includes('접수됐어요')">{{ sendingFeedback ? '제출 중…' : resultRating === 'different' && suggestedFamily.trim() ? '서체 수집 요청 제출' : '평가 제출' }}</button>
           <p role="status" aria-live="polite">{{ ratingStatus }}</p>
         </form>
         <p v-if="weakMatch" class="file-hint">닮은 서체를 확실하게 찾지 못했어요. 이미지 상태나 보유한 서체 범위 때문일 수 있어요.</p>
         <form v-if="showFeedback && !showCandidates" class="feedback-form" @submit.prevent="submitFeedback">
           <h3>검색 개선에 도움을 주세요</h3>
           <p>찾으시는 서체를 확인하지 못했어요. 보내주신 사례를 검토해 검색을 개선하겠습니다.</p>
-          <label for="suggested-family">알고 계신 서체명 (선택)</label>
+          <label for="suggested-family">수집을 요청할 서체명 (선택)</label>
           <input id="suggested-family" v-model="suggestedFamily" maxlength="120" type="text">
           <label class="feedback-consent"><input v-model="feedbackConsent" type="checkbox"> 검색 개선을 위해 업로드한 이미지와 분석 정보를 저장하는 데 동의합니다.</label>
-          <button class="button button-primary" type="submit" :disabled="!feedbackConsent || sendingFeedback || !!feedbackStatus && feedbackStatus.startsWith('개선 사례가')">{{ sendingFeedback ? '제출 중…' : '개선 사례 제출' }}</button>
+          <button class="button button-primary" type="submit" :disabled="!feedbackConsent || sendingFeedback || feedbackStatus.includes('접수됐어요')">{{ sendingFeedback ? '제출 중…' : suggestedFamily.trim() ? '서체 수집 요청 제출' : '개선 사례 제출' }}</button>
           <p role="status" aria-live="polite">{{ feedbackStatus }}</p>
         </form>
       </section>
