@@ -168,9 +168,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   place-items: center;
   overflow: hidden;
   background:
-    linear-gradient(#66755414 1px, transparent 1px),
-    linear-gradient(90deg, #66755414 1px, transparent 1px),
-    radial-gradient(ellipse at 80% 20%, #e3edc5, #f2f1e6 77%);
+    linear-gradient(#496b4530 1px, transparent 1px),
+    linear-gradient(90deg, #496b4530 1px, transparent 1px),
+    linear-gradient(120deg, #b7d4ac 0%, #dce9ce 53%, #faf6ea 100%);
   background-position: center;
   background-size: 23px 23px, 23px 23px, auto;
   box-shadow: 0 13px 26px #303b1e1b;
