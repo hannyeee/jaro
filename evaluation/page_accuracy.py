@@ -19,6 +19,9 @@ import numpy as np
 
 GLYPHS = set((Path(__file__).resolve().parents[1] / "batch/common_glyphs.txt").read_text(encoding="utf-8").split())
 SUPPORT_MARGIN = 0.04
+BODY_MAX_ASPECT_RATIO = 1.1
+BODY_MIN_LINES = 4
+BODY_MIN_GLYPH_HEIGHT = 32
 PROFILES = {
     "book": (640, 810, 27, 48, 12, "#faf6ed", "#262422"),
     "poster": (690, 390, 54, 78, 4, "#eaf0dd", "#263722"),
@@ -312,6 +315,24 @@ def rerank(crops, sources, coarse_index, shortlist, renderer):
     return count, candidates, evidence
 
 
+def choose_resolution(suite, case, page_size):
+    """Route only page-shaped captures with enough large OCR glyphs to fine comparison."""
+    width, height = page_size
+    lines = len(set(case.get("ocr_lines", ())))
+    heights = []
+    for index in range(len(case["ocr"])):
+        with Image.open(suite / case["name"] / f"ocr-{index}.png") as crop:
+            heights.append(crop.height)
+    glyph_height = median(heights) if heights else 0
+    return {
+        "large_body": width / height <= BODY_MAX_ASPECT_RATIO and lines >= BODY_MIN_LINES
+        and glyph_height >= BODY_MIN_GLYPH_HEIGHT,
+        "aspect_ratio": width / height,
+        "ocr_lines": lines,
+        "median_crop_height": glyph_height,
+    }
+
+
 def snapshot(suite, cases, root, excluded, policies, *, highres=None, shortlist_size=8, fallback_fonts=None):
     sources, matrices = compare_index(root, excluded)
     available = {sources[font_id]["family"] for entries in matrices.values() for font_id in entries}
@@ -321,22 +342,29 @@ def snapshot(suite, cases, root, excluded, policies, *, highres=None, shortlist_
         image = suite / case["name"] / "page.png"
         if sha256(image.read_bytes()).hexdigest() != case["page_sha256"]:
             raise ValueError(f"Changed frozen page: {image}")
+        route = None
+        if "selective_highres" in policies:
+            with Image.open(image) as page_image:
+                route = choose_resolution(suite, case, page_image.size)
         for kind in ("ocr", "oracle"):
             if len(case[kind]) > 16:
                 raise ValueError(f"Expected no more than 16 crops: {case['name']}/{kind}")
             crops = list(read_crops(suite, case, kind))
-            if renderer:
+            rerender = "highres" in policies or bool(route and route["large_body"])
+            if rerender:
                 _, _, coarse = rank_page(crops, sources, matrices, "mean", limit=shortlist_size)
                 fine_crops = list(read_crops(suite, case, kind, feature_size=highres))
             for policy in policies:
-                if policy == "highres":
+                fine = policy == "highres" or (policy == "selective_highres" and route["large_body"])
+                if fine:
                     count, candidates, evidence = rerank(fine_crops, sources, matrices, coarse["ranked_fonts"], renderer)
                 else:
                     count, candidates, evidence = rank_page(crops, sources, matrices, policy)
                 results.append(dict(case=case["name"], family=case["family"], profile=case["profile"],
                                     fold=case["fold"], registered=case["family"] in available,
                                     input=kind, compared=count, policy=policy, candidates=candidates,
-                                    support=evidence))
+                                    feature_size=highres if fine else FEATURE_SIZE,
+                                    route=route if policy == "selective_highres" else None, support=evidence))
     return results
 
 
@@ -401,8 +429,10 @@ def score(args):
             if len(lines) != len(case["ocr"]) or any(type(line) is not int or line < 0 for line in lines):
                 raise ValueError(f"Invalid OCR line annotations: {case['name']}")
         policies.append("support")
+    if args.selective_highres and not (args.highres and all("ocr_lines" in case for case in cases)):
+        raise ValueError("Selective reranking requires --highres and OCR line annotations")
     if args.highres:
-        policies.append("highres")
+        policies.append("selective_highres" if args.selective_highres else "highres")
     details = {}
     summary = {}
     configurations = [("baseline", args.baseline, set(args.exclude_baseline))]
@@ -428,6 +458,9 @@ def score(args):
                                                      *thresholds[policy]),
                     } for profile in sorted({r["profile"] for r in subset})},
                 }
+                if policy == "selective_highres":
+                    summary[label][f"{policy}/{fold}"]["routed_to_highres"] = sum(
+                        r["input"] == "ocr" and r["feature_size"] == args.highres for r in subset)
     report = {"feature_version": FEATURE_VERSION, "thresholds": thresholds,
               "highres": {"feature_size": args.highres, "shortlist": args.shortlist} if args.highres else None,
               "summary": summary, "rows": details}
@@ -461,6 +494,7 @@ def main():
     s.add_argument("--output", type=Path, required=True)
     s.add_argument("--lines", type=Path, help="Verified OCR line annotations for an older suite")
     s.add_argument("--highres", type=int, choices=(64, 96), help="Rerank shortlisted fonts at this size")
+    s.add_argument("--selective-highres", action="store_true", help="Use high resolution only on large body text")
     s.add_argument("--shortlist", type=int, choices=range(3, 17), default=8)
     s.add_argument("--fallback-fonts", type=Path)
     s.add_argument("--min-score", type=float, default=0.45)
