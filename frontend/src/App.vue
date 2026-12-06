@@ -638,7 +638,6 @@ onBeforeUnmount(() => {
 
         <ol v-else class="candidate-list" aria-label="검색한 글꼴 후보">
           <li v-for="(candidate, index) in candidates" :key="candidate.font_id" class="candidate" :style="{ '--row': index }">
-            <img class="candidate-letter" :src="candidate.preview_url" :alt="candidate.family + ' ‘' + (candidate.glyph || resultGlyph) + '’ 미리보기'">
             <div>
               <p>{{ candidate.family }}</p>
               <span>{{ candidate.style }} · 모양 유사도 {{ shapeSimilarity(candidate) }}<template v-if="candidate.comparedGlyphs"> · {{ candidate.compared_glyphs ?? candidate.matches }}글자 비교</template></span>
