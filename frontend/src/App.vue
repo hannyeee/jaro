@@ -11,7 +11,9 @@ const glyphInput = ref('')
 const ocrStatus = ref('')
 const resultGlyph = ref('')
 const longDocument = ref(false)
-const candidateText = computed(() => longDocument.value ? '오후 네 시의 햇살은 언제나 낡은 서점의 가장 낮은 책장부터 붉게 물들였다.' : '내가 찾던 글꼴이 이 글꼴인가, 아닌 글꼴인가')
+const candidateText = computed(() => longDocument.value
+  ? '내가 찾던 글꼴이 이 글꼴인가, 아닌가?\n이 글꼴이 저 글꼴 같고, 저 글꼴이 그 글꼴 같다.'
+  : '내가 찾던 글꼴이 이 글꼴인가, 아닌 글꼴인가')
 const candidates = shallowRef([])
 const searchError = ref("")
 const failureReason = ref('')
