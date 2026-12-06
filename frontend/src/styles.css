@@ -530,10 +530,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   font: inherit;
 }
 .glyph-form button:disabled { opacity: .55; cursor: default; }
-.feedback-form { display: grid; gap: 10px; margin-top: 22px; padding: 18px; border: 1px solid #75816c; border-radius: 12px; background: #f8faf4; }
+.feedback-form { display: grid; gap: 10px; margin-top: 22px; padding: 18px; border: 1px solid #75816c; border-radius: 12px; background: #f8faf4; color: var(--ink); color-scheme: light; }
 .feedback-form h3 { margin: 0; font-size: 1rem; }
 .feedback-form p { margin: 0; font-size: .875rem; }
-.feedback-form input[type="text"] { width: 100%; padding: 8px; border: 1px solid #75816c; border-radius: 7px; }
+.feedback-form input[type="text"] { width: 100%; padding: 8px; border: 1px solid #75816c; border-radius: 7px; background: #fffefa; color: inherit; }
 .feedback-consent { display: flex; align-items: flex-start; gap: 8px; font-size: .875rem; }
 .feedback-form button { justify-self: start; }
 .feedback-form button:disabled { opacity: .55; cursor: default; }
