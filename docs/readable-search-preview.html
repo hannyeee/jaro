@@ -57,6 +57,9 @@
     main:has(#preview-hit:checked) .preview-empty { display: none; }
     main:has(#preview-hit:checked) .preview-panel.results-panel { background: #f1f8d8; color: #1e3f2b; }
     .preview-panel .feedback-form .button-primary { background: #e1f3a6; color: #10301f; }
+    .preview-searching { display: none; }
+    main:has(#preview-searching:checked) .preview-searching { display: grid; }
+    main:has(#preview-searching:checked) :is(.candidate-list, .feedback-form, .preview-empty) { display: none; }
     .preview-empty { align-content: start; padding-top: 14px; }
     .preview-empty .empty-title { order: -1; }
     .preview-empty .empty-mascot { width: 175px; }
@@ -77,6 +80,50 @@
     .preview-panel .candidate-list { margin-top: 16px; }
     .preview-panel .candidate { min-height: 70px; }
     .preview-panel .feedback-form { margin-top: 18px; }
+    :root {
+      --fresh-coral: #F5AC91;
+      --fresh-sage: #7BAE7F;
+      --fresh-cream: #FAF9F5;
+    }
+    body { background: #E3ECCE; }
+    .preview-note, .preview-switch, .preview-upload, .rating-options,
+    .preview-upload .upload-glyph, .preview-panel .candidate, .preview-panel .feedback-form {
+      background: var(--fresh-cream);
+    }
+    .preview-upload .upload-glyph {
+      box-shadow: 0 4px 10px #69413220, inset 0 1px 0 #ffffffcc;
+    }
+    .hero h1 > span {
+      background: linear-gradient(transparent 70%, var(--fresh-sage) 70% 93%, transparent 93%);
+    }
+    .specimen {
+      background:
+        linear-gradient(90deg, #496b4530 1px, transparent 1px) 0 0 / 22px 22px,
+        linear-gradient(#496b4530 1px, transparent 1px) 0 0 / 22px 22px,
+        linear-gradient(120deg, #b7d4ac 0%, #dce9ce 53%, #faf6ea 100%),
+        var(--fresh-cream);
+    }
+    .rating-options input { accent-color: var(--fresh-coral); }
+    .preview-switch input { accent-color: var(--fresh-sage); }
+    main .preview-panel .button-primary {
+      background: var(--fresh-coral);
+      border-color: #975e49;
+      color: #321a14;
+      opacity: 1;
+    }
+    main:has(#preview-miss:checked):has(#preview-lime:checked) .preview-panel.results-panel,
+    main:has(#preview-hit:checked) .preview-panel.results-panel,
+    main:has(#preview-searching:checked) .preview-panel.results-panel {
+      background: var(--fresh-cream);
+      color: var(--ink);
+    }
+    .preview-searching .search-mascot {
+      background: radial-gradient(ellipse, #7bae7f42 40%, transparent 74%);
+    }
+    .preview-searching .search-dots span { animation-name: fill-fresh-dot; }
+    @keyframes fill-fresh-dot {
+      to { background: var(--fresh-sage); }
+    }
   </style>
 </head>
 <body>
@@ -97,16 +144,33 @@
       <legend>미리 볼 검색 상태</legend>
       <label><input type="radio" name="preview-state" id="preview-miss" checked> 결과 없음</label>
       <label><input type="radio" name="preview-state" id="preview-hit"> 후보 있음</label>
+      <label><input type="radio" name="preview-state" id="preview-searching"> 검색 중</label>
     </fieldset>
     <fieldset class="preview-switch">
       <legend>결과 없음 배경</legend>
-      <label><input type="radio" name="preview-color" id="preview-lime" checked> 밝은 연두</label>
+      <label><input type="radio" name="preview-color" id="preview-lime" checked> 소프트 크림</label>
       <label><input type="radio" name="preview-color" id="preview-green"> 진초록</label>
     </fieldset>
     <p class="preview-mobile-status"><a href="#preview-results">검색 결과 없음 · 글꼴 후보로 이동 ↓</a></p>
     <div class="workspace">
       <section class="panel preview-panel"><h2>이미지 업로드</h2><div class="preview-upload"><span class="upload-glyph">가</span></div><p class="preview-caption">에스코어드림 6 Bold · 가</p><p class="preview-caption">이미지 속 글자 (선택)　가　<button class="button button-primary preview-action" type="button" disabled>글꼴 검색</button></p></section>
-      <section id="preview-results" class="panel results-panel preview-panel"><h2>글꼴 후보</h2><div class="empty-result-box preview-empty">
+      <section id="preview-results" class="panel results-panel preview-panel"><h2>글꼴 후보</h2>
+        <div class="empty-result-box preview-searching">
+          <img class="search-mascot" src="../frontend/src/assets/search-mascot.svg" alt="">
+          <p class="empty-title">닮은 글꼴을 찾는 중이에요.</p>
+          <div class="search-dots" aria-hidden="true">
+            <span style="--dot-order: 1"></span>
+            <span style="--dot-order: 2"></span>
+            <span style="--dot-order: 3"></span>
+            <span style="--dot-order: 4"></span>
+            <span style="--dot-order: 5"></span>
+            <span style="--dot-order: 6"></span>
+            <span style="--dot-order: 7"></span>
+            <span style="--dot-order: 8"></span>
+            <span style="--dot-order: 9"></span>
+            <span style="--dot-order: 10"></span>
+          </div>
+        </div><div class="empty-result-box preview-empty">
         <img class="empty-mascot" src="../frontend/src/assets/empty-mascot.svg" alt="">
         <h3 class="empty-title">검색 결과 없음</h3>
         <p class="empty-desc">글자가 너무 흐리거나 겹쳐 있으면 인식이 어려워요.<br><strong>글자 1~3개만 또렷하게 잘라서</strong> 다시 올려주시겠어요?</p>
