@@ -446,7 +446,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
 .candidate-list { display: grid; flex: 1; align-content: center; gap: 8px; margin: 13px 0 0; padding: 0; list-style: none; }
 .candidate {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 8px 10px 8px 8px;
@@ -454,14 +454,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid #4b620b; outline-offs
   border-radius: 10px;
   background: var(--fresh-cream);
   animation: arrive .38s calc(var(--row) * .055s) var(--ease) both;
-}
-.candidate-letter {
-  width: 39px;
-  height: 39px;
-  padding: 5px;
-  object-fit: contain;
-  border-radius: 7px;
-  background: #fff;
 }
 .candidate p { font-size: 1rem; font-weight: 750; color: var(--ink); }
 .candidate div > span { color: var(--muted); font-size: .8125rem; }
