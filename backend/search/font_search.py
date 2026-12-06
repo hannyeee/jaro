@@ -38,7 +38,7 @@ def background_level(image: Image.Image) -> int:
     return int(median(pixel for edge in edges for pixel in image.crop(edge).tobytes()))
 
 
-def capture_feature(raw: bytes) -> list[float]:
+def capture_feature(raw: bytes, *, feature_size: int = FEATURE_SIZE) -> list[float]:
     try:
         with Image.open(BytesIO(raw)) as image:
             if image.format not in {"PNG", "JPEG", "WEBP"}:
@@ -68,7 +68,7 @@ def capture_feature(raw: bytes) -> list[float]:
         raise CaptureError(422, "배경과 글자가 뚜렷한 ‘가’ 캡처를 올려 주세요.")
     noise_floor = max(7, round(peak * 0.07))
     mask = mask.point([round(255 * i / peak) if noise_floor <= i <= peak else 0 for i in range(256)])
-    feature = normalize_mask(mask)
+    feature = normalize_mask(mask, feature_size=feature_size)
     if feature is None:
         raise CaptureError(422, "이미지에서 글자 영역을 찾을 수 없어요.")
     return feature
