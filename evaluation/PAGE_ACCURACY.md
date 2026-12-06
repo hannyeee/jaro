@@ -25,6 +25,17 @@ python -m evaluation.page_accuracy score --suite data/evaluation/page-v1 --basel
 - 보정 데이터에서만 최고 점수와 1·2위 점수차 기준을 고릅니다. 기준을 그대로 유지한 채 별도 검증 데이터와 확장 색인에 적용합니다.
 - Top-1·Top-3는 전체 건수와 함께 해석하고, 정답 등록률과 미등록 결과를 받아들인 건수를 별도로 봅니다. 실제 캡처에 수동 글자 위치를 입력하지 않았다면 순위 오류와 OCR 오류를 구분할 수 없는 건을 따로 표시합니다.
 
+## 글자별·줄별 지지도
+
+기존 평가 세트에 OCR 줄 번호가 없다면 `annotate-lines`를 실행합니다. 원본과 잘라낸 글자 이미지의 SHA-256이 기존 기록과 일치하는지 확인한 뒤 줄 번호만 별도 파일에 기록합니다.
+
+```powershell
+python -m evaluation.page_accuracy annotate-lines --suite data/evaluation/page-v1 --chrome "C:/Program Files/Google/Chrome/Application/chrome.exe" --output data/evaluation/page-v1/ocr-lines.json
+python -m evaluation.page_accuracy score --suite data/evaluation/page-v1 --lines data/evaluation/page-v1/ocr-lines.json --baseline data --output data/evaluation/page-v1/report-line-support.json
+```
+
+각 글자와 줄에서 최고 점수와 0.04 이내인 서체 가족을 지지 후보로 집계합니다. 새 실험 점수는 평균 유사도 70%, 글자 지지 비율 15%, 줄 지지 비율 15%를 합합니다. 페이지별 지지 수와 입력 유형별 Top-1·Top-3, 미등록 서체 오판을 보고서에 남깁니다. 수동 정답 영역을 추가할 때 줄 번호가 알려져 있으면 각 `oracle` 항목에 정수 `line`을 붙입니다.
+
 ## 원본 수집과 색인 공개
 
 원본 대량 수집은 검토된 공식 배포 URL 목록을 기준으로 `raw-staging`에 저장합니다. 제작사, 라이선스, 원본 해시를 함께 남기고, 운영 등록 폴더와는 별도로 보관합니다. 기존 수집기의 카탈로그와 상태 파일을 유지하면 다음 실행에서 중복을 건너뛰고 실패 항목을 이어 처리할 수 있습니다. 눈누는 허용된 상세·검색 페이지에서 후보를 찾는 데 쓰고, 파일은 배포처에서 받습니다.

@@ -18,6 +18,7 @@ from batch.glyph_features import FEATURE_VERSION
 import numpy as np
 
 GLYPHS = set((Path(__file__).resolve().parents[1] / "batch/common_glyphs.txt").read_text(encoding="utf-8").split())
+SUPPORT_MARGIN = 0.04
 PROFILES = {
     "book": (640, 810, 27, 48, 12, "#faf6ed", "#262422"),
     "poster": (690, 390, 54, 78, 4, "#eaf0dd", "#263722"),
@@ -48,7 +49,7 @@ async ({ image, moduleUrl }) => {
   const selected = [];
   for (const item of parts.filter(part => part.indexed)) {
     const bytes = new Uint8Array(await item.file.arrayBuffer());
-    selected.push([item.glyph, btoa(Array.from(bytes, b => String.fromCharCode(b)).join(''))]);
+    selected.push([item.glyph, btoa(Array.from(bytes, b => String.fromCharCode(b)).join('')), item.lineNumber]);
   }
   return { total, selected };
 }
@@ -80,10 +81,10 @@ def render(font_path, profile):
         picks.append(line_boxes)
     oracle, seen = [], set()
     for offset in range(max(map(len, picks), default=0)):
-        for line in picks:
+        for line_number, line in enumerate(picks):
             if offset < len(line) and line[offset][0] not in seen:
                 glyph, box = line[offset]
-                oracle.append((glyph, image.crop(box)))
+                oracle.append((glyph, image.crop(box), line_number))
                 seen.add(glyph)
         if len(oracle) >= 16:
             break
@@ -99,14 +100,16 @@ def freeze_case(suite, page, *, name, source, profile, fold, capture, oracle):
     mime = Image.MIME[Image.open(BytesIO(capture)).format]
     result = page.evaluate(OCR, {"image": f"data:{mime};base64," + b64encode(capture).decode("ascii"),
                                  "moduleUrl": "/src/ocr.js"})
-    for index, (_, image) in enumerate(oracle):
+    for index, (_, image, _) in enumerate(oracle):
         image.save(folder / f"oracle-{index}.png")
-    for index, (_, image) in enumerate(result["selected"]):
+    for index, (_, image, _) in enumerate(result["selected"]):
         (folder / f"ocr-{index}.png").write_bytes(b64decode(image))
     return {
         "name": name, "family": source["family"], "font_id": source["sha256"], "profile": profile,
-        "fold": fold, "ocr_total": result["total"], "oracle": [glyph for glyph, _ in oracle],
-        "ocr": [glyph for glyph, _ in result["selected"]],
+        "fold": fold, "ocr_total": result["total"], "oracle": [glyph for glyph, _, _ in oracle],
+        "oracle_lines": [line for _, _, line in oracle],
+        "ocr": [glyph for glyph, _, _ in result["selected"]],
+        "ocr_lines": [line for _, _, line in result["selected"]],
         "page_sha256": sha256(capture).hexdigest(),
         "crop_sha256": {file.name: sha256(file.read_bytes()).hexdigest()
                         for file in folder.glob("*.png") if file.name != "page.png"},
@@ -139,7 +142,8 @@ def freeze(args):
                 if item["fold"] not in {"calibration", "holdout"} or item["profile"] not in PROFILES:
                     raise ValueError("Invalid captured page fold or profile")
                 image = Image.open(args.pages.parent / item["image"]).convert("RGB")
-                oracle = [(entry["glyph"], image.crop(entry["box"])) for entry in item.get("oracle", [])]
+                oracle = [(entry["glyph"], image.crop(entry["box"]), entry.get("line"))
+                          for entry in item.get("oracle", [])]
                 stream = BytesIO()
                 image.save(stream, format="PNG")
                 cases.append(freeze_case(args.suite, page, name=f"capture-{i:04}",
@@ -155,6 +159,29 @@ def freeze(args):
     print(f"Frozen {len(cases)} cases in {args.suite}")
 
 
+def annotate_lines(args):
+    cases = json.loads((args.suite / "cases.json").read_text(encoding="utf-8"))["cases"]
+    annotations = {}
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(executable_path=args.chrome)
+        page = browser.new_page()
+        page.goto(args.frontend, wait_until="domcontentloaded")
+        for case in cases:
+            capture = (args.suite / case["name"] / "page.png").read_bytes()
+            if sha256(capture).hexdigest() != case["page_sha256"]:
+                raise ValueError(f"Changed frozen page: {case['name']}")
+            result = page.evaluate(OCR, {"image": "data:image/png;base64," + b64encode(capture).decode("ascii"),
+                                         "moduleUrl": "/src/ocr.js"})["selected"]
+            expected = [(glyph, case["crop_sha256"][f"ocr-{i}.png"]) for i, glyph in enumerate(case["ocr"])]
+            actual = [(glyph, sha256(b64decode(image)).hexdigest()) for glyph, image, _ in result]
+            if actual != expected:
+                raise ValueError(f"OCR no longer produces identical crops: {case['name']}")
+            annotations[case["name"]] = [line for _, _, line in result]
+        browser.close()
+    args.output.write_text(json.dumps(annotations, indent=2), encoding="utf-8")
+    print(f"Annotated {len(annotations)} frozen cases without changing images or crops")
+
+
 def read_crops(suite, case, kind):
     for i, glyph in enumerate(case[kind]):
         name = f"{kind}-{i}.png"
@@ -162,7 +189,8 @@ def read_crops(suite, case, kind):
         if sha256(data).hexdigest() != case["crop_sha256"][name]:
             raise ValueError(f"Changed frozen crop: {case['name']}/{name}")
         try:
-            yield glyph, np.array(capture_feature(data))
+            lines = case.get(f"{kind}_lines")
+            yield glyph, np.array(capture_feature(data)), lines[i] if lines is not None else None
         except CaptureError:
             continue
 
@@ -180,8 +208,10 @@ def compare_index(root, excluded):
 
 def rank_page(crops, source, matrices, policy):
     scores = defaultdict(list)
+    glyph_support = Counter()
+    lines = defaultdict(list)
     count = 0
-    for glyph, capture in crops:
+    for glyph, capture, line in crops:
         entries = matrices.get(glyph)
         if not entries:
             continue
@@ -194,20 +224,55 @@ def rank_page(crops, source, matrices, policy):
         distances = np.square(vectors - capture).mean(axis=1)
         for font_id, sim, distance in zip(ids, sims, distances):
             scores[font_id].append((float(sim), float(distance)))
+        vote = family_scores(zip(ids, sims), source)
+        glyph_support.update(supporters(vote))
+        if line is not None:
+            lines[line].append(dict(zip(ids, sims)))
+    line_support = Counter()
+    for line in lines.values():
+        totals = Counter()
+        for glyph_scores in line:
+            totals.update(glyph_scores)
+        means = ((font_id, score / len(line)) for font_id, score in totals.items())
+        line_support.update(supporters(family_scores(means, source)))
+    evidence = {
+        "glyphs": count,
+        "lines": len(lines),
+        "by_family": {family: {"glyph_votes": glyph_support[family], "line_votes": line_support[family]}
+                      for family in glyph_support.keys() | line_support.keys()},
+    }
     ranked = []
     for font_id, values in scores.items():
         similarities = [sim for sim, _ in values]
-        score = sum(similarities) / count if policy == "mean" else median(similarities + [0] * (count - len(values)))
+        score = sum(similarities) / count
+        if policy == "median":
+            score = median(similarities + [0] * (count - len(values)))
+        elif policy == "support" and lines:
+            family = source[font_id]["family"]
+            score = 0.70 * score + 0.15 * glyph_support[family] / count + 0.15 * line_support[family] / len(lines)
         ranked.append((score, sum(distance for _, distance in values) / len(values), font_id))
     families = {}
     for score, _, font_id in sorted(ranked, key=lambda row: (-row[0], row[1], row[2])):
         families.setdefault(source[font_id]["family"], score)
         if len(families) == 3:
             break
-    return count, list(families.items())
+    return count, list(families.items()), evidence
 
 
-def snapshot(suite, cases, root, excluded):
+def family_scores(font_scores, source):
+    scores = {}
+    for font_id, score in font_scores:
+        family = source[font_id]["family"]
+        scores[family] = max(scores.get(family, 0), score)
+    return scores
+
+
+def supporters(scores):
+    best = max(scores.values(), default=0)
+    return [family for family, score in scores.items() if score > 0 and best - score <= SUPPORT_MARGIN]
+
+
+def snapshot(suite, cases, root, excluded, policies):
     sources, matrices = compare_index(root, excluded)
     available = {sources[font_id]["family"] for entries in matrices.values() for font_id in entries}
     results = []
@@ -217,11 +282,12 @@ def snapshot(suite, cases, root, excluded):
             raise ValueError(f"Changed frozen page: {image}")
         for kind in ("ocr", "oracle"):
             crops = list(read_crops(suite, case, kind))
-            for policy in ("mean", "median"):
-                count, candidates = rank_page(crops, sources, matrices, policy)
+            for policy in policies:
+                count, candidates, evidence = rank_page(crops, sources, matrices, policy)
                 results.append(dict(case=case["name"], family=case["family"], profile=case["profile"],
                                     fold=case["fold"], registered=case["family"] in available,
-                                    input=kind, compared=count, policy=policy, candidates=candidates))
+                                    input=kind, compared=count, policy=policy, candidates=candidates,
+                                    support=evidence))
     return results
 
 
@@ -248,10 +314,11 @@ def summarize(rows, threshold, margin):
             totals["failure_unregistered"] += 1
         elif not hits:
             oracle = reference[row["case"], row["policy"]]
-            helped = row["family"] in [family for family, _ in oracle["candidates"]]
+            comparable_oracle = oracle["compared"] and (row["policy"] != "support" or oracle["support"]["lines"])
+            helped = comparable_oracle and row["family"] in [family for family, _ in oracle["candidates"]]
             if not row["compared"] or helped:
                 totals["failure_ocr_or_crop"] += 1
-            elif oracle["compared"]:
+            elif comparable_oracle:
                 totals["failure_rank"] += 1
             else:
                 totals["failure_unresolved"] += 1
@@ -274,6 +341,17 @@ def fit_thresholds(rows, policy, default):
 
 def score(args):
     cases = json.loads((args.suite / "cases.json").read_text(encoding="utf-8"))["cases"]
+    policies = ["mean", "median"]
+    if args.lines:
+        annotations = json.loads(args.lines.read_text(encoding="utf-8"))
+        for case in cases:
+            case["ocr_lines"] = annotations[case["name"]]
+    if all("ocr_lines" in case for case in cases):
+        for case in cases:
+            lines = case["ocr_lines"]
+            if len(lines) != len(case["ocr"]) or any(type(line) is not int or line < 0 for line in lines):
+                raise ValueError(f"Invalid OCR line annotations: {case['name']}")
+        policies.append("support")
     details = {}
     summary = {}
     configurations = [("baseline", args.baseline, set(args.exclude_baseline))]
@@ -281,10 +359,10 @@ def score(args):
         configurations.append(("expanded", args.expanded, set(args.exclude_expanded)))
     thresholds = {}
     for label, root, excluded in configurations:
-        rows = snapshot(args.suite, cases, root, excluded)
+        rows = snapshot(args.suite, cases, root, excluded, policies)
         details[label] = rows
         summary[label] = {}
-        for policy in ("mean", "median"):
+        for policy in policies:
             if label == "baseline":
                 thresholds[policy] = fit_thresholds(rows, policy, (args.min_score, args.min_margin))
             for fold in ("calibration", "holdout"):
@@ -292,6 +370,11 @@ def score(args):
                 summary[label][f"{policy}/{fold}"] = {
                     "forced": summarize(subset, 0, 0),
                     "with_abstention": summarize(subset, *thresholds[policy]),
+                    "by_profile": {profile: {
+                        "forced": summarize([r for r in subset if r["profile"] == profile], 0, 0),
+                        "with_abstention": summarize([r for r in subset if r["profile"] == profile],
+                                                     *thresholds[policy]),
+                    } for profile in sorted({r["profile"] for r in subset})},
                 }
     report = {"feature_version": FEATURE_VERSION, "thresholds": thresholds,
               "summary": summary, "rows": details}
@@ -311,6 +394,11 @@ def main():
     f.add_argument("--pages", type=Path, help="JSON list of separately captured pages with known font IDs")
     f.add_argument("--fallback-fonts", type=Path)
     f.add_argument("--calibrate", action="append", default=[])
+    a = commands.add_parser("annotate-lines")
+    a.add_argument("--suite", type=Path, required=True)
+    a.add_argument("--frontend", default="http://127.0.0.1:5173/")
+    a.add_argument("--chrome", required=True)
+    a.add_argument("--output", type=Path, required=True)
     s = commands.add_parser("score")
     s.add_argument("--suite", type=Path, required=True)
     s.add_argument("--baseline", type=Path, required=True)
@@ -318,11 +406,14 @@ def main():
     s.add_argument("--expanded", type=Path)
     s.add_argument("--exclude-expanded", action="append", default=[])
     s.add_argument("--output", type=Path, required=True)
+    s.add_argument("--lines", type=Path, help="Verified OCR line annotations for an older suite")
     s.add_argument("--min-score", type=float, default=0.45)
     s.add_argument("--min-margin", type=float, default=0.035)
     args = parser.parse_args()
     if args.command == "freeze":
         freeze(args)
+    elif args.command == "annotate-lines":
+        annotate_lines(args)
     else:
         score(args)
 
