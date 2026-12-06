@@ -1,6 +1,6 @@
 <script setup>
+import emptyMascot from './assets/empty-mascot.svg'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef } from 'vue'
-import sampleImageUrl from './assets/sample-maple-saemmul-ga.png'
 import { maxSearchGlyphs } from './search-limits.js'
 
 const maxSize = 10 * 1024 * 1024
@@ -449,16 +449,29 @@ async function showSample() {
   const request = ++selectionRequest
   let blob
   try {
-    const response = await fetch(sampleImageUrl)
-    if (!response.ok) throw new Error('Sample image failed to load')
-    blob = await response.blob()
+    const font = '600 96px "S-Core Dream"'
+    const faces = await document.fonts.load(font, sampleGlyph)
+    if (!faces.length) throw new Error('Sample font unavailable')
+    const canvas = document.createElement('canvas')
+    canvas.width = 960
+    canvas.height = 540
+    const context = canvas.getContext('2d')
+    context.fillStyle = '#f1f8d8'
+    context.fillRect(0, 0, canvas.width, canvas.height)
+    context.fillStyle = '#1e3f2b'
+    context.font = font
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillText(sampleGlyph, canvas.width / 2, canvas.height / 2)
+    blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (!blob) throw new Error('Sample image could not be rendered')
   } catch {
     if (request === selectionRequest) error.value = '체험 이미지를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.'
     return
   }
   if (request !== selectionRequest) return
 
-  const file = new File([blob], '단풍샘물-가.png', { type: 'image/png' })
+  const file = new File([blob], '에스코어드림-가.png', { type: 'image/png' })
   await selectFile(file, sampleGlyph)
   if (selection.value?.file !== file) return
   uploadTitle.value.focus({ preventScroll: true })
@@ -474,12 +487,14 @@ onBeforeUnmount(() => {
 <template>
   <header class="site-header">
     <div class="container header-inner">
-      <a class="wordmark" href="#top" aria-label="글자로 홈">
-        <span class="brand-mark" aria-hidden="true">
-          <span class="brand-glyph">가</span>
-          <span class="brand-street">로</span>
-        </span>
-        <span class="wordmark-name">글자로</span>
+      <a class="wordmark" href="/" aria-label="gueljaro 홈">
+        <svg aria-hidden="true" width="160" height="36" viewBox="0 0 175 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M27.5 11.5C28.7 9.7 31.3 9.7 32.5 11.5L41.2 24.8C42.5 26.8 41.1 29.5 38.7 29.5H21.3C18.9 29.5 17.5 26.8 18.8 24.8L27.5 11.5Z" fill="#8FA86B"/>
+          <path d="M27.3 19.5H32.7M30 19.5L27.2 24.5M30 19.5L32.8 24.5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M14.5 7.5C15.7 5.7 18.3 5.7 19.5 7.5L30.2 24.8C31.5 26.8 30.1 29.5 27.7 29.5H6.3C3.9 29.5 2.5 26.8 3.8 24.8L14.5 7.5Z" fill="#1E3F2B"/>
+          <path d="M14.2 15.8H19.5V21.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="48" y="27" fill="#1E3F2B" font-family="Pretendard, system-ui, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.03em">gueljaro</text>
+        </svg>
       </a>
       <button class="button button-quiet demo-button" type="button" @click="showSample">
         <span class="icon icon-scan" aria-hidden="true"></span>샘플로 체험하기
@@ -505,11 +520,14 @@ onBeforeUnmount(() => {
         </div>
         <div class="specimen-label">
           <span class="specimen-label-icon">가</span>
-          <div><span>샘플 글꼴</span><strong>바탕</strong></div>
+          <div><span>샘플 글꼴</span><strong>온글잎 콘콘체</strong></div>
         </div>
       </div>
     </section>
 
+    <p v-if="failureReason && !scanning" class="mobile-result-status">
+      <a href="#search-results">검색 결과 없음 · 글꼴 후보로 이동 ↓</a>
+    </p>
     <div id="workspace" ref="workspace" class="workspace">
       <section class="panel upload-panel" aria-labelledby="upload-title">
         <h2 id="upload-title" ref="uploadTitle" tabindex="-1">이미지 업로드</h2>
@@ -576,7 +594,7 @@ onBeforeUnmount(() => {
         <p id="file-error" class="file-error" role="alert">{{ error }}</p>
       </section>
 
-      <section class="panel results-panel" aria-labelledby="results-title" :aria-busy="scanning">
+      <section id="search-results" class="panel results-panel" :class="{ 'has-no-results': failureReason && !scanning }" aria-labelledby="results-title" :aria-busy="scanning">
         <div class="panel-heading">
           <h2 id="results-title">글꼴 후보</h2>
         </div>
@@ -592,6 +610,17 @@ onBeforeUnmount(() => {
           <div class="search-dots" aria-hidden="true">
             <span v-for="dot in 10" :key="dot" :style="{ '--dot-order': dot - 1 }"></span>
           </div>
+        </div>
+
+        <div v-else-if="failureReason || (!selection && !searchError)" class="empty-result-box">
+          <h3 class="empty-title">{{ selection ? '검색 결과 없음' : '어떤 글꼴인지 찾아볼까요?' }}</h3>
+          <img class="empty-mascot" :src="emptyMascot" alt="">
+          <p v-if="selection" class="empty-desc">
+            {{ failureReason === 'unindexed' ? searchError : '글자가 너무 흐리거나 겹쳐 있으면 인식이 어려워요.' }}<br>
+            <strong>글자 1~3개만 또렷하게 잘라서</strong> 다시 올려주시겠어요?
+          </p>
+          <p v-else class="empty-desc">한글이 담긴 이미지를 올리면 바로 검색해요.</p>
+          <button type="button" class="button button-primary" @click="openPicker">{{ selection ? '다른 이미지로 다시 찾기' : '이미지 선택' }}</button>
         </div>
 
         <div v-else-if="!showCandidates" class="result-status">

@@ -1,0 +1,54 @@
+<svg class="empty-mascot" width="220" height="145" viewBox="40 0 200 160" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="글꼴을 찾지 못해 미안해하는 캐릭터">
+    <!-- 뒤쪽 봉우리 (딥 포레스트 그린) -->
+    <path d="M74 115C74 72 91 44 108 44C121 44 131 61 138 82L74 115Z" fill="#1E3F2B" stroke="#162E20" stroke-width="3.5" stroke-linejoin="round"/>
+    
+    <!-- 앞쪽 메인 봉우리 캐릭터 몸통 (올리브 그린) -->
+    <path d="M62 115C62 84 89 32 122 32C155 32 182 84 182 115C182 127 156 132 122 132C88 132 62 127 62 115Z" fill="#8FA86B" stroke="#162E20" stroke-width="3.5" stroke-linejoin="round"/>
+    
+    <!-- 아장아장 발 -->
+    <path d="M97 131C97 141 103 146 109 146C115 146 118 140 118 132" fill="#1E3F2B" stroke="#162E20" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M126 132C126 140 129 146 135 146C141 146 147 141 147 131" fill="#1E3F2B" stroke="#162E20" stroke-width="3.5" stroke-linecap="round"/>
+
+    <!-- 미안한 표정: 팔자 눈썹 -->
+    <path d="M101 66L112 61" stroke="#162E20" stroke-width="3" stroke-linecap="round"/>
+    <path d="M143 66L132 61" stroke="#162E20" stroke-width="3" stroke-linecap="round"/>
+    <!-- 눈 -->
+    <circle cx="110" cy="73" r="3.2" fill="#162E20"/>
+    <circle cx="134" cy="73" r="3.2" fill="#162E20"/>
+    <!-- 발그레 볼터치 -->
+    <ellipse cx="101" cy="80" rx="5.5" ry="3.2" fill="#E07A5F" fill-opacity="0.75"/>
+    <ellipse cx="143" cy="80" rx="5.5" ry="3.2" fill="#E07A5F" fill-opacity="0.75"/>
+    <!-- 물결치는 미안한 입 -->
+    <path d="M114 84C116.5 81.5 119 85.5 122 83C125 80.5 127.5 85.5 130 83" stroke="#162E20" stroke-width="2.8" stroke-linecap="round"/>
+    <!-- 식은땀 방울 -->
+    <path d="M153 60C153 60 158 67 158 70.5C158 73.2 155.8 75.5 153 75.5C150.2 75.5 148 73.2 148 70.5C148 67 153 60 153 60Z" fill="#FFFFFF" stroke="#162E20" stroke-width="2.2"/>
+
+    <!-- 미안해서 모은 두 손 -->
+    <path d="M101 104C109 104 116 98 119 92C121 98 119 112 108 117" stroke="#162E20" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M143 104C135 104 128 98 125 92C123 98 125 112 136 117" stroke="#162E20" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- 좌측 텍스트 '글' (굵은 벡터 스타일) -->
+    
+
+    <!-- 우측 텍스트 '없' (초성 'ㅇ'을 돋보기로 표현) -->
+    <g>
+      <!-- 돋보기 손잡이 (우측 하단 대각선) -->
+      <path d="M196 93L206 103" stroke="#162E20" stroke-width="7" stroke-linecap="round"/>
+      <!-- 돋보기 렌즈 배경 -->
+      <circle cx="186" cy="83" r="13" fill="#F4F3EE"/>
+      <!-- 렌즈 빛 반사 -->
+      <path d="M180 78C182 76 185 75.5 188 76" stroke="#8FA86B" stroke-width="2.5" stroke-linecap="round"/>
+      <!-- 돋보기 테두리 ('ㅇ') -->
+      <circle cx="186" cy="83" r="13" stroke="#162E20" stroke-width="6.5"/>
+      
+      <!-- '없'의 나머지 자모: ㅓ + ㅂ + ㅅ -->
+      <g stroke="#162E20" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round">
+        <!-- ㅓ -->
+        <path d="M204 83H212M212 69V96"/>
+        <!-- ㅂ (좌측 하단) -->
+        <path d="M177 104V119H193V104M177 111.5H193"/>
+        <!-- ㅅ (우측 하단) -->
+        <path d="M208 104L200 119M208 109L216 119"/>
+      </g>
+    </g>
+  </svg>

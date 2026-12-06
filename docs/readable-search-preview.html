@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>글자로 화면 미리보기</title>
+  <link rel="stylesheet" href="../frontend/src/styles.css">
+  <style>
+    .preview-action, .preview-action:disabled {
+      border: 1px solid #557243;
+      background: #e1f3a6;
+      color: #10301f;
+      box-shadow: 0 2px 3px rgb(16 48 31 / 16%);
+      font-weight: 800;
+      text-shadow: 0 1px 0 rgb(255 255 255 / 45%);
+      opacity: 1;
+    }
+    .preview-action:disabled:hover { transform: none; }
+    @font-face {
+      font-family: 'S-Core Dream';
+      src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_six@1.2/S-CoreDream-6Bold.woff') format('woff');
+      font-weight: 600;
+      font-display: swap;
+    }
+    .preview-upload .upload-glyph {
+      display: grid;
+      place-items: center;
+      width: min(80%, 330px);
+      aspect-ratio: 16 / 9;
+      border: 2px solid var(--line);
+      border-radius: 8px;
+      background: #f1f8d8;
+      font: 600 clamp(2.5rem, 5vw, 4rem)/1 'S-Core Dream', sans-serif;
+    }
+    main:has(#preview-miss:checked):has(#preview-lime:checked) .preview-panel.results-panel {
+      background: #e9efd6;
+      color: #1e3f2b;
+    }
+    main:has(#preview-lime:checked) .preview-empty .empty-desc,
+    main:has(#preview-lime:checked) .preview-empty .empty-desc strong { color: #31503a; }
+    main:has(#preview-miss:checked):has(#preview-green:checked) .preview-panel.results-panel {
+      background: #214735;
+      color: #f4f3ee;
+    }
+
+    @font-face {
+      font-family: 'Cafe24 Ssurround Air';
+      src: url('https://gcore.jsdelivr.net/gh/projectnoonnu/noonfonts_2105_2@1.0/Cafe24SsurroundAir.woff') format('woff');
+      font-weight: 400;
+      font-display: swap;
+    }
+    body { font-family: 'Cafe24 Ssurround Air', Pretendard, sans-serif; }
+    button, input { font-family: inherit; }
+    .preview-switch { display: flex; gap: 18px; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 8px; }
+    main:has(#preview-miss:checked) .candidate-list,
+    main:has(#preview-miss:checked) .feedback-form,
+    main:has(#preview-hit:checked) .preview-empty { display: none; }
+    main:has(#preview-hit:checked) .preview-panel.results-panel { background: #f1f8d8; color: #1e3f2b; }
+    .preview-panel .feedback-form .button-primary { background: #e1f3a6; color: #10301f; }
+    .preview-empty { align-content: start; padding-top: 14px; }
+    .preview-empty .empty-title { order: -1; }
+    .preview-empty .empty-mascot { width: 175px; }
+    .preview-mobile-status { display: none; }
+    @media (max-width: 740px) {
+      main:has(#preview-miss:checked) .preview-mobile-status {
+        display: block;
+        margin-bottom: 12px;
+        font-weight: 700;
+      }
+    }
+
+    .preview-note { margin: 22px auto 0; padding: 13px 16px; border: 2px solid #397251; border-radius: 10px; background: #eaf4e5; color: #123d2a; }
+    .preview-panel { min-height: 480px; }
+    .preview-upload { display: grid; place-items: center; min-height: 230px; margin: 16px 0; border: 2px dashed #397251; border-radius: 13px; background: #f7f8f0; }
+    .preview-upload img { width: min(80%, 330px); border: 2px solid #397251; border-radius: 8px; }
+    .preview-caption { margin-top: 12px; font-weight: 700; }
+    .preview-panel .candidate-list { margin-top: 16px; }
+    .preview-panel .candidate { min-height: 70px; }
+    .preview-panel .feedback-form { margin-top: 18px; }
+  </style>
+</head>
+<body>
+  <header class="site-header"><div class="container header-inner"><a class="wordmark" href="#" aria-label="gueljaro 홈"><svg width="160" height="36" viewBox="0 0 175 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M27.5 11.5C28.7 9.7 31.3 9.7 32.5 11.5L41.2 24.8C42.5 26.8 41.1 29.5 38.7 29.5H21.3C18.9 29.5 17.5 26.8 18.8 24.8L27.5 11.5Z" fill="#8FA86B"/>
+  <path d="M27.3 19.5H32.7M30 19.5L27.2 24.5M30 19.5L32.8 24.5" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M14.5 7.5C15.7 5.7 18.3 5.7 19.5 7.5L30.2 24.8C31.5 26.8 30.1 29.5 27.7 29.5H6.3C3.9 29.5 2.5 26.8 3.8 24.8L14.5 7.5Z" fill="#1E3F2B"/>
+  <path d="M14.2 15.8H19.5V21.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="48" y="27" fill="#1E3F2B" font-family="Pretendard, system-ui, sans-serif" font-size="25" font-weight="700" letter-spacing="-0.03em">gueljaro</text>
+</svg></a><span>디자인 미리보기</span></div></header>
+  <main class="container">
+    <p class="preview-note">이 페이지는 색상·테두리·배치 미리보기입니다. 검색과 평가 제출은 실행되지 않습니다. </p>
+    <section class="hero">
+      <div class="hero-copy"><h1>이 글꼴, <span>뭐지?</span></h1><p>사진이나 스크린샷 속 글꼴이 궁금할 때<br>이미지를 올려 닮은 글꼴을 찾아보세요.</p></div>
+      <div class="hero-art" aria-hidden="true"><div class="specimen-stack"></div><div class="specimen"><div class="specimen-target"><span class="specimen-type"><span>가</span><span>나</span><span>다</span></span><span class="specimen-corners"></span><span class="specimen-scan"></span></div></div><div class="specimen-label"><span class="specimen-label-icon">가</span><div><span>샘플 글꼴</span><strong>온글잎 콘콘체</strong></div></div></div>
+    </section>
+    <fieldset class="preview-switch">
+      <legend>미리 볼 검색 상태</legend>
+      <label><input type="radio" name="preview-state" id="preview-miss" checked> 결과 없음</label>
+      <label><input type="radio" name="preview-state" id="preview-hit"> 후보 있음</label>
+    </fieldset>
+    <fieldset class="preview-switch">
+      <legend>결과 없음 배경</legend>
+      <label><input type="radio" name="preview-color" id="preview-lime" checked> 밝은 연두</label>
+      <label><input type="radio" name="preview-color" id="preview-green"> 진초록</label>
+    </fieldset>
+    <p class="preview-mobile-status"><a href="#preview-results">검색 결과 없음 · 글꼴 후보로 이동 ↓</a></p>
+    <div class="workspace">
+      <section class="panel preview-panel"><h2>이미지 업로드</h2><div class="preview-upload"><span class="upload-glyph">가</span></div><p class="preview-caption">에스코어드림 6 Bold · 가</p><p class="preview-caption">이미지 속 글자 (선택)　가　<button class="button button-primary preview-action" type="button" disabled>글꼴 검색</button></p></section>
+      <section id="preview-results" class="panel results-panel preview-panel"><h2>글꼴 후보</h2><div class="empty-result-box preview-empty">
+        <img class="empty-mascot" src="../frontend/src/assets/empty-mascot.svg" alt="">
+        <h3 class="empty-title">검색 결과 없음</h3>
+        <p class="empty-desc">글자가 너무 흐리거나 겹쳐 있으면 인식이 어려워요.<br><strong>글자 1~3개만 또렷하게 잘라서</strong> 다시 올려주시겠어요?</p>
+        <button type="button" class="button button-primary preview-action" disabled>다른 이미지로 다시 찾기</button>
+      </div><ol class="candidate-list"><li class="candidate"><span class="candidate-letter" aria-hidden="true">가</span><div><p>단풍샘물</p><span>Regular · 모양 유사도 87.7%</span></div><span class="candidate-source">배포처 ↗</span></li><li class="candidate"><span class="candidate-letter" aria-hidden="true">가</span><div><p>Gugi</p><span>Regular · 모양 유사도 47.3%</span></div><span class="candidate-source">배포처 ↗</span></li></ol><div class="feedback-form"><div class="rating-question"><h3>이 결과가 찾던 서체인가요?</h3><p>1위 · 단풍샘물 · 모양 유사도 87.7%</p></div><fieldset class="rating-options"><legend class="screen-reader-only">검색 결과 평가</legend><label><input type="radio" name="rating"> 일치해요</label><label><input type="radio" name="rating"> 비슷해요</label><label><input type="radio" name="rating"> 완전히 달라요</label></fieldset><button class="button button-primary" type="button" disabled>평가 제출</button></div></section>
+    </div>
+  
+  </main>
+</body>
+</html>
