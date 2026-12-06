@@ -27,7 +27,7 @@ def load_glyphs(path: Path) -> list[str]:
     return glyphs
 
 
-def normalize_mask(mask: Image.Image) -> list[float] | None:
+def normalize_mask(mask: Image.Image, *, feature_size: int = FEATURE_SIZE) -> list[float] | None:
     """Normalize a light-on-dark grayscale glyph mask for pixel comparison."""
     if mask.mode != "L":
         raise ValueError("Expected an L-mode grayscale mask")
@@ -36,11 +36,11 @@ def normalize_mask(mask: Image.Image) -> list[float] | None:
         return None
 
     cropped = mask.crop(box)
-    scale = FEATURE_SIZE / max(cropped.size)
+    scale = feature_size / max(cropped.size)
     size = tuple(max(1, round(side * scale)) for side in cropped.size)
     resized = cropped.resize(size, Image.Resampling.LANCZOS)
-    canvas = Image.new("L", (FEATURE_SIZE, FEATURE_SIZE))
-    canvas.paste(resized, tuple((FEATURE_SIZE - side) // 2 for side in size))
+    canvas = Image.new("L", (feature_size, feature_size))
+    canvas.paste(resized, tuple((feature_size - side) // 2 for side in size))
     return [pixel / 255.0 for pixel in canvas.tobytes()]
 
 
@@ -51,19 +51,19 @@ def render_feature(font_bytes: bytes, glyph: str) -> list[float] | None:
     return render_glyph(face, glyph)
 
 
-def render_glyphs(font_bytes: bytes, glyphs: list[str]):
+def render_glyphs(font_bytes: bytes, glyphs: list[str], *, feature_size: int = FEATURE_SIZE):
     """Open a font once and reuse the face for each indexed syllable."""
     face = freetype.Face.from_bytes(font_bytes)
-    face.set_pixel_sizes(0, RENDER_SIZE)
+    face.set_pixel_sizes(0, max(RENDER_SIZE, feature_size * 4))
     features = []
     for glyph in glyphs:
-        feature = render_glyph(face, glyph)
+        feature = render_glyph(face, glyph, feature_size=feature_size)
         if feature is not None:
             features.append((glyph, feature))
     return features
 
 
-def render_glyph(face, glyph: str) -> list[float] | None:
+def render_glyph(face, glyph: str, *, feature_size: int = FEATURE_SIZE) -> list[float] | None:
     glyph_index = face.get_char_index(ord(glyph))
     if not glyph_index:
         return None
@@ -78,7 +78,7 @@ def render_glyph(face, glyph: str) -> list[float] | None:
     mask = Image.frombytes(
         "L", (bitmap.width, bitmap.rows), bytes(bitmap.buffer), "raw", "L", bitmap.pitch, 1
     )
-    return normalize_mask(mask)
+    return normalize_mask(mask, feature_size=feature_size)
 
 
 def render_registration(candidate, *, fonts_root):

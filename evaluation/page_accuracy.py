@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFont
 from playwright.sync_api import sync_playwright
 
 from backend.search.font_search import CaptureError, capture_feature, read_local_rows
-from batch.glyph_features import FEATURE_VERSION
+from batch.glyph_features import FEATURE_SIZE, FEATURE_VERSION, render_glyphs
 import numpy as np
 
 GLYPHS = set((Path(__file__).resolve().parents[1] / "batch/common_glyphs.txt").read_text(encoding="utf-8").split())
@@ -182,7 +182,7 @@ def annotate_lines(args):
     print(f"Annotated {len(annotations)} frozen cases without changing images or crops")
 
 
-def read_crops(suite, case, kind):
+def read_crops(suite, case, kind, *, feature_size=FEATURE_SIZE):
     for i, glyph in enumerate(case[kind]):
         name = f"{kind}-{i}.png"
         data = (suite / case["name"] / name).read_bytes()
@@ -190,7 +190,7 @@ def read_crops(suite, case, kind):
             raise ValueError(f"Changed frozen crop: {case['name']}/{name}")
         try:
             lines = case.get(f"{kind}_lines")
-            yield glyph, np.array(capture_feature(data)), lines[i] if lines is not None else None
+            yield glyph, np.array(capture_feature(data, feature_size=feature_size)), lines[i] if lines is not None else None
         except CaptureError:
             continue
 
@@ -206,7 +206,7 @@ def compare_index(root, excluded):
     return sources, matrices
 
 
-def rank_page(crops, source, matrices, policy):
+def rank_page(crops, source, matrices, policy, *, limit=3):
     scores = defaultdict(list)
     glyph_support = Counter()
     lines = defaultdict(list)
@@ -253,10 +253,11 @@ def rank_page(crops, source, matrices, policy):
         ranked.append((score, sum(distance for _, distance in values) / len(values), font_id))
     families = {}
     for score, _, font_id in sorted(ranked, key=lambda row: (-row[0], row[1], row[2])):
-        families.setdefault(source[font_id]["family"], score)
-        if len(families) == 3:
+        families.setdefault(source[font_id]["family"], (score, font_id))
+        if len(families) == limit:
             break
-    return count, list(families.items()), evidence
+    evidence["ranked_fonts"] = [font_id for _, font_id in families.values()]
+    return count, [(family, score) for family, (score, _) in families.items()], evidence
 
 
 def family_scores(font_scores, source):
@@ -272,18 +273,66 @@ def supporters(scores):
     return [family for family, score in scores.items() if score > 0 and best - score <= SUPPORT_MARGIN]
 
 
-def snapshot(suite, cases, root, excluded, policies):
+class ReferenceRenderer:
+    def __init__(self, root, fallback_fonts, feature_size):
+        self.roots = [root / "fonts", *([fallback_fonts] if fallback_fonts else [])]
+        self.feature_size = feature_size
+        self.cache = {}
+
+    def render(self, source, font_id, glyphs):
+        cached = self.cache.setdefault(font_id, {})
+        missing = [glyph for glyph in glyphs if glyph not in cached]
+        if missing:
+            relative = Path(source["file"])
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError(f"Invalid font path for {font_id}")
+            for root in self.roots:
+                path = root / relative
+                if path.is_file():
+                    raw = path.read_bytes()
+                    break
+            else:
+                raise ValueError(f"Original font missing for shortlist candidate: {font_id}")
+            if sha256(raw).hexdigest() != font_id:
+                raise ValueError(f"Original font hash mismatch for {font_id}")
+            rendered = dict(render_glyphs(raw, missing, feature_size=self.feature_size))
+            cached.update({glyph: rendered.get(glyph) for glyph in missing})
+        return {glyph: cached[glyph] for glyph in glyphs if cached[glyph] is not None}
+
+
+def rerank(crops, sources, coarse_index, shortlist, renderer):
+    matrices = defaultdict(dict)
+    glyphs = list(dict.fromkeys(glyph for glyph, _, _ in crops))
+    for font_id in shortlist:
+        indexed_glyphs = [glyph for glyph in glyphs if font_id in coarse_index.get(glyph, {})]
+        for glyph, vector in renderer.render(sources[font_id], font_id, indexed_glyphs).items():
+            matrices[glyph][font_id] = vector
+    count, candidates, evidence = rank_page(crops, sources, matrices, "mean")
+    evidence["shortlist"] = shortlist
+    return count, candidates, evidence
+
+
+def snapshot(suite, cases, root, excluded, policies, *, highres=None, shortlist_size=8, fallback_fonts=None):
     sources, matrices = compare_index(root, excluded)
     available = {sources[font_id]["family"] for entries in matrices.values() for font_id in entries}
+    renderer = ReferenceRenderer(root, fallback_fonts, highres) if highres else None
     results = []
     for case in cases:
         image = suite / case["name"] / "page.png"
         if sha256(image.read_bytes()).hexdigest() != case["page_sha256"]:
             raise ValueError(f"Changed frozen page: {image}")
         for kind in ("ocr", "oracle"):
+            if len(case[kind]) > 16:
+                raise ValueError(f"Expected no more than 16 crops: {case['name']}/{kind}")
             crops = list(read_crops(suite, case, kind))
+            if renderer:
+                _, _, coarse = rank_page(crops, sources, matrices, "mean", limit=shortlist_size)
+                fine_crops = list(read_crops(suite, case, kind, feature_size=highres))
             for policy in policies:
-                count, candidates, evidence = rank_page(crops, sources, matrices, policy)
+                if policy == "highres":
+                    count, candidates, evidence = rerank(fine_crops, sources, matrices, coarse["ranked_fonts"], renderer)
+                else:
+                    count, candidates, evidence = rank_page(crops, sources, matrices, policy)
                 results.append(dict(case=case["name"], family=case["family"], profile=case["profile"],
                                     fold=case["fold"], registered=case["family"] in available,
                                     input=kind, compared=count, policy=policy, candidates=candidates,
@@ -352,6 +401,8 @@ def score(args):
             if len(lines) != len(case["ocr"]) or any(type(line) is not int or line < 0 for line in lines):
                 raise ValueError(f"Invalid OCR line annotations: {case['name']}")
         policies.append("support")
+    if args.highres:
+        policies.append("highres")
     details = {}
     summary = {}
     configurations = [("baseline", args.baseline, set(args.exclude_baseline))]
@@ -359,7 +410,8 @@ def score(args):
         configurations.append(("expanded", args.expanded, set(args.exclude_expanded)))
     thresholds = {}
     for label, root, excluded in configurations:
-        rows = snapshot(args.suite, cases, root, excluded, policies)
+        rows = snapshot(args.suite, cases, root, excluded, policies, highres=args.highres,
+                        shortlist_size=args.shortlist, fallback_fonts=args.fallback_fonts)
         details[label] = rows
         summary[label] = {}
         for policy in policies:
@@ -377,6 +429,7 @@ def score(args):
                     } for profile in sorted({r["profile"] for r in subset})},
                 }
     report = {"feature_version": FEATURE_VERSION, "thresholds": thresholds,
+              "highres": {"feature_size": args.highres, "shortlist": args.shortlist} if args.highres else None,
               "summary": summary, "rows": details}
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
@@ -407,6 +460,9 @@ def main():
     s.add_argument("--exclude-expanded", action="append", default=[])
     s.add_argument("--output", type=Path, required=True)
     s.add_argument("--lines", type=Path, help="Verified OCR line annotations for an older suite")
+    s.add_argument("--highres", type=int, choices=(64, 96), help="Rerank shortlisted fonts at this size")
+    s.add_argument("--shortlist", type=int, choices=range(3, 17), default=8)
+    s.add_argument("--fallback-fonts", type=Path)
     s.add_argument("--min-score", type=float, default=0.45)
     s.add_argument("--min-margin", type=float, default=0.035)
     args = parser.parse_args()
