@@ -139,7 +139,7 @@ def candidate_preview(font_id: str, text: str, lines: Literal["1", "2"] = "2"):
             source = next((row for row in csv.DictReader(catalog) if row["sha256"] == font_id), None)
         if source is None:
             raise HTTPException(404, "Font preview unavailable")
-        relative = PurePosixPath(source["file"])
+        relative = PurePosixPath(source["file"] or f"collected/{font_id}/font.ttf")
         if relative.is_absolute() or ".." in relative.parts or any(char in str(relative) for char in "\\*?[]{}%#"):
             raise HTTPException(404, "Font preview unavailable")
         endpoint = os.getenv("KINGSEJONG_SPARK_CONNECT")
