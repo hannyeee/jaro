@@ -9,8 +9,8 @@
 | 목적 | 한글 이미지에서 닮은 서체 가족을 검색하고 후보별 미리보기와 공식 배포처를 제공합니다. |
 | 개발 기간 | 2026년 12월 4일~6일 |
 | 검색 범위 | 공통 52자 특징 색인, 요청당 최대 16자 비교, 상위 3개 서체 가족 반환 |
-| 처리 구성 | Vue·FastAPI, Spark Connect, Hadoop HDFS·YARN |
-| 운영 구성 기준 | 2026년 12월 5~6일 배포 문서 및 평가 기록 |
+| 처리 구성 | Vue·FastAPI, Kafka·ZooKeeper, SQLite, Spark Connect, Hadoop HDFS·YARN |
+| 배포 구성 기준 | 2026년 12월 9일 서버 이전 및 Kafka 연결 |
 
 ## 2. 해결하려는 문제
 
@@ -29,18 +29,15 @@
 
 ## 4. 시스템 아키텍처
 
-배포 문서에 기록된 운영 구성은 4대 VM입니다. 아래 그림은 각 컴퓨터에 배치된 프로그램과 서버 간 주요 연결을 나타냅니다.
+서버 이전 후 구성은 서비스 VM 1대, Kafka VM 1대, Hadoop VM 3대입니다. [전체 시스템 아키텍처](docs/kafka-image-search-plan.md#kafka-적용-후-전체-시스템-아키텍처)
 
-![Jaro 운영 시스템 아키텍처: service01, master01, worker01, worker02의 네 서버와 설치 프로그램 및 데이터 흐름](docs/assets/jaro-system-architecture.svg)
-
-실제 서버 네 대를 각각 그리고 서버별 IP와 역할을 표시했습니다. 제품 로고 아트워크는 [Simple Icons](https://github.com/simple-icons/simple-icons)의 [CC0 라이선스](https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md)를 따릅니다. 제품명과 상표는 각 권리자에게 있습니다.
-
-| 서버 | CPU / 메모리 / 디스크 | 설치·실행 구성요소 | 책임 |
-| --- | --- | --- | --- |
-| service01 · 192.168.0.182 | 1 vCPU / 2 GiB / 30 GiB | Nginx, Vue 빌드, FastAPI, SSH 터널, 목록 동기화 timer | 웹 진입점과 API, Spark Connect 연결, 검색 카탈로그 제공 |
-| master01 · 192.168.0.183 | 2 vCPU / 4 GiB / 30 GiB | Hadoop HDFS NameNode, YARN ResourceManager, Samba, Spark Connect, 수집·색인 서비스 | 등록 수신, HDFS 네임스페이스 관리, 작업 제출과 스트리밍 관리 |
-| worker01 · 192.168.0.184 | 4 vCPU / 6 GiB / 40 GiB | HDFS DataNode, YARN NodeManager, Spark Executor 실행 환경 | HDFS 블록 저장과 YARN 작업 실행 |
-| worker02 · 192.168.0.185 | 4 vCPU / 6 GiB / 40 GiB | HDFS DataNode, YARN NodeManager, Spark Executor 실행 환경 | HDFS 블록 저장과 YARN 작업 실행 |
+| 서버 | 설치·실행 구성요소 | 책임 |
+| --- | --- | --- |
+| service-01 · 192.168.0.190 | Nginx, Vue, FastAPI, 발행기, 검색 워커, SQLite, SSH 터널 | 웹, 검색 작업 접수, Kafka 발행·소비, 결과 저장 |
+| kafka-01 · 192.168.0.181 | Kafka 3.9.2, ZooKeeper, Kafbat UI 1.5.1 | 검색 작업 이벤트 보관과 전달 |
+| master01 · 192.168.0.191 | HDFS NameNode, YARN ResourceManager, Samba, Spark Connect | 등록 수신, 온라인 색인 조회, YARN 색인 작업 제출 |
+| worker01 · 192.168.0.192 | HDFS DataNode, YARN NodeManager, Spark Executor 실행 환경 | HDFS 블록 저장과 YARN 색인 작업 실행 |
+| worker02 · 192.168.0.193 | HDFS DataNode, YARN NodeManager, Spark Executor 실행 환경 | HDFS 블록 저장과 YARN 색인 작업 실행 |
 
 서버 사양과 프로그램은 배포 문서에 기록된 값입니다. 검색 요청을 처리하는 Spark Connect는 master01에서 local[2]로 실행됩니다. 초기·증분 색인 작업은 YARN에 제출되며, YARN ResourceManager가 worker의 NodeManager에 Executor를 배정합니다. 별도 Spark Standalone Master/Worker 데몬은 배포 구성에 없습니다. HDFS 복제 계수 2는 설정값이며, 개별 파일의 실제 블록 위치는 파일별로 확인해야 합니다. [서버 구성과 배포](docs/server-deployment.md)
 
@@ -124,10 +121,11 @@
 ### 요청 흐름
 
 1. 브라우저에서 이미지를 OCR 처리하고 글자 영역을 분리합니다. 색인 대상 52자 가운데 비교 가능한 글자를 최대 16개 선택합니다.
-2. Vue가 단일 검색은 <code>/api/search</code>, 여러 글자 검색은 <code>/api/search/multi</code>로 FastAPI에 보냅니다.
-3. FastAPI가 이미지를 색인 특징과 같은 크기로 정규화하고, Spark Connect 또는 로컬 Parquet에서 같은 음절의 특징을 읽습니다.
-4. API가 서체별 특징을 비교하고 SHA-256으로 카탈로그의 가족명·스타일·배포처를 연결합니다.
-5. 가족별 대표 스타일을 남겨 최대 3개 후보를 반환합니다. Vue는 미리보기와 공식 배포처 링크를 보여줍니다.
+2. Vue는 단일 이미지를 `POST /api/search/jobs`, 여러 글자를 `POST /api/search/jobs/multi`로 전송합니다. FastAPI는 이미지와 작업을 저장하고 `202 Accepted`와 `job_id`를 반환합니다.
+3. 발행기가 작업 이벤트를 `jaro.image-uploaded.v1`에 발행합니다. 검색 워커는 저장된 이미지에서 특징을 추출하고 Spark Connect 또는 로컬 Parquet의 색인과 비교합니다.
+4. 워커가 가족별 대표 스타일을 골라 최대 3개 후보를 SQLite에 저장합니다. Vue는 `GET /api/search/jobs/{job_id}`로 상태를 조회하고 미리보기와 공식 배포처 링크를 보여줍니다.
+
+Kafka 주소를 설정하지 않은 환경에서는 동기 검색 API인 `/api/search`, `/api/search/multi`를 사용할 수 있습니다. [로컬 실행과 검색 API](docs/local-font-search.md)
 
 ### 점수 해석
 
@@ -202,6 +200,7 @@ curl.exe -F "image=@C:\경로\한.png" --form-string "glyph=한" http://127.0.0.
 ## 11. 관련 문서
 
 - [서버 구성과 배포·운영 점검](docs/server-deployment.md)
+- [Kafka 이미지 검색 아키텍처와 적용 내역](docs/kafka-image-search-plan.md)
 - [Spark 초기 색인과 신규 서체 스트리밍](docs/batch-indexing.md)
 - [공식 폰트 수집·라이선스·스테이징](docs/font-collection.md)
 - [로컬 실행과 검색 API](docs/local-font-search.md)

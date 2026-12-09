@@ -38,3 +38,49 @@ Vite가 출력한 주소에서 배경이 단순한 한글 캡처를 올리면 �
 ```powershell
 curl.exe -F "image=@C:\경로\한.png" --form-string "glyph=한" http://127.0.0.1:8000/api/search
 ```
+
+## Kafka와 SQLite로 비동기 검색
+
+먼저 기존 Parquet·CSV 또는 Spark Connect를 준비합니다. Kafka 브로커에 `jaro.image-uploaded.v1` 토픽을 생성하고, 브로커가 클라이언트에 알려주는 주소에 API·발행기·워커가 접근할 수 있는지 확인합니다. 브로커가 한 대인 개발 환경에서는 파티션과 복제 계수를 각각 1로 시작할 수 있습니다.
+
+아래 명령을 프로젝트 루트의 PowerShell 세 창에서 각각 실행합니다. 세 창 모두 같은 Python 환경을 쓰며, 환경 변수도 각각 설정합니다. 브로커가 다른 호스트에 있으면 `127.0.0.1:9092`를 그 주소로 바꿉니다.
+
+```powershell
+python -m pip install -r requirements.txt
+$env:JARO_KAFKA_BOOTSTRAP_SERVERS = '127.0.0.1:9092'
+python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+```powershell
+$env:JARO_KAFKA_BOOTSTRAP_SERVERS = '127.0.0.1:9092'
+python -m backend.search.job_runner publisher
+```
+
+```powershell
+$env:JARO_KAFKA_BOOTSTRAP_SERVERS = '127.0.0.1:9092'
+python -m backend.search.job_runner worker
+```
+
+PyCharm의 **Database → New → Data Source → SQLite**에서 프로젝트의 `data/search-jobs/jobs.sqlite`를 선택합니다. 앱·발행기·워커 중 하나가 저장소를 처음 열 때 DB와 테이블을 생성합니다. `search_jobs`에는 작업 상태, 후보 결과, 오류가 있고 `search_outbox`에는 Kafka 발행 대기와 발행 시각이 있습니다. 업로드는 같은 디렉터리의 `images/`에 임시 파일로 저장하고 검색 성공이나 실패 시 삭제합니다. 발행기는 완료 후 24시간이 지난 작업과 발행 기록을 정리합니다.
+
+배포에서는 API·발행기·워커에 같은 `JARO_KAFKA_BOOTSTRAP_SERVERS`와 `JARO_SEARCH_JOB_DIR`을 설정합니다. `service-01` (`192.168.0.190`)은 Kafka 주소 `192.168.0.181:9092`와 작업 디렉터리 `/var/lib/jaro/search-jobs`를 사용합니다. 세 프로세스를 같은 서비스 계정으로 실행하고 동일한 검색 색인과 카탈로그를 참조하도록 구성합니다. [서버의 Kafka 연결과 색인 이전 상태](./server-deployment.md#서비스-실행과-kafka-연결)
+
+| 요청 | 응답 |
+|---|---|
+| `POST /api/search/jobs` | 동기 단일 검색과 같은 폼을 받습니다. `202`와 `job_id`, `status: queued`를 반환합니다. |
+| `POST /api/search/jobs/multi` | 동기 다중 검색과 같은 폼과 제한을 적용합니다. `202`와 `job_id`, `status: queued`를 반환합니다. |
+| `GET /api/search/jobs/{job_id}` | `queued`, `processing`, `succeeded`, `failed` 상태를 반환합니다. 성공에는 동기 검색 형식의 `result`, 실패에는 `error.code`, `error.message`, `error.status_code`가 포함됩니다. 만료됐거나 존재하지 않는 작업에는 `404`를 반환합니다. |
+
+업로드 크기와 폼 오류는 접수할 때 반환합니다. 글자 특징 추출이나 색인 조회 오류는 작업 조회 응답에서 확인할 수 있습니다. 페이지는 상태를 1초마다 조회합니다. Kafka 주소를 설정하지 않은 환경에서는 기존 동기 검색을 사용합니다. [FastAPI OpenAPI](http://127.0.0.1:8000/docs)
+
+```powershell
+$jaroJob = curl.exe -fsS -F "image=@frontend/src/assets/sample-maple-saemmul-ga.png" http://127.0.0.1:8000/api/search/jobs | ConvertFrom-Json
+curl.exe -fsS "http://127.0.0.1:8000/api/search/jobs/$($jaroJob.job_id)"
+```
+
+로컬 Kafka 테스트 브로커와 샘플 Parquet으로 API 및 작업 재전달을 검증할 수 있습니다.
+
+```powershell
+python -m pip install httpx
+python -m unittest backend.test_search_jobs -v
+```

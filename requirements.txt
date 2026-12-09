@@ -4,3 +4,4 @@ python-multipart>=0.0.18,<1
 pyarrow>=22,<27
 Pillow>=11,<13
 freetype-py>=2.5,<3
+confluent-kafka>=2.6,<3
