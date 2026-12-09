@@ -68,13 +68,18 @@ class MultiSearchResult(BaseModel):
     503: {"description": "The font index or source catalog is unavailable"},
 })
 def search(image: Annotated[UploadFile, File()], glyph: Annotated[str | None, Form()] = None):
+    glyph = normalize_search_glyph(glyph)
+    return search_image(next(read_search_images([image])), glyph)
+
+
+def normalize_search_glyph(glyph):
     try:
-        glyph = normalize_glyph(glyph) if glyph and glyph.strip() else None
+        return normalize_glyph(glyph) if glyph and glyph.strip() else None
     except ValueError as error:
         raise HTTPException(422, "이미지 속 한글 한 글자를 입력해 주세요.") from error
-    raw = image.file.read(MAX_IMAGE_BYTES + 1)
-    if len(raw) > MAX_IMAGE_BYTES:
-        raise HTTPException(413, "이미지는 10 MB 이하여야 해요.")
+
+
+def search_image(raw, glyph):
     try:
         feature = capture_feature(raw)
     except CaptureError as error:
@@ -98,20 +103,33 @@ def search(image: Annotated[UploadFile, File()], glyph: Annotated[str | None, Fo
     503: {"description": "The font index or source catalog is unavailable"},
 })
 def search_multi(image: Annotated[list[UploadFile], File()], glyph: Annotated[list[str], Form()]):
-    if len(image) != len(glyph) or not 1 <= len(image) <= MAX_SEARCH_GLYPHS:
+    glyphs = normalize_search_glyphs(image, glyph)
+    return search_images(read_search_images(image, multi=True), glyphs)
+
+
+def normalize_search_glyphs(images, glyphs):
+    if len(images) != len(glyphs) or not 1 <= len(images) <= MAX_SEARCH_GLYPHS:
         raise HTTPException(422, f"이미지와 글자를 최대 {MAX_SEARCH_GLYPHS}쌍으로 보내 주세요.")
     try:
-        glyphs = [normalize_glyph(value) for value in glyph]
+        return [normalize_glyph(value) for value in glyphs]
     except ValueError as error:
         raise HTTPException(422, "이미지마다 한글 한 글자를 입력해 주세요.") from error
 
-    captures = []
+
+def read_search_images(images, *, multi=False):
     remaining = MAX_IMAGE_BYTES
-    for upload, char in zip(image, glyphs):
+    for upload in images:
         raw = upload.file.read(remaining + 1)
         remaining -= len(raw)
         if remaining < 0:
-            raise HTTPException(413, "이미지의 합계는 10 MB 이하여야 해요.")
+            message = "이미지의 합계는 10 MB 이하여야 해요." if multi else "이미지는 10 MB 이하여야 해요."
+            raise HTTPException(413, message)
+        yield raw
+
+
+def search_images(images, glyphs):
+    captures = []
+    for raw, char in zip(images, glyphs, strict=True):
         try:
             captures.append((char, capture_feature(raw)))
         except CaptureError as error:

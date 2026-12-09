@@ -16,6 +16,7 @@ const candidateText = computed(() => longDocument.value
   : '내가 찾던 글꼴이 이 글꼴인가, 아닌 글꼴인가')
 const candidates = shallowRef([])
 const searchError = ref("")
+const resumeSearch = shallowRef(null)
 const failureReason = ref('')
 const feedbackConsent = ref(false)
 const suggestedFamily = ref('')
@@ -53,12 +54,13 @@ const weakMatch = computed(() => showCandidates.value && Number.isFinite(candida
 const showFeedback = computed(() => selection.value && !scanning.value && (failureReason.value || weakMatch.value))
 const resultStatus = computed(() => {
   if (failureReason.value) return ['찾으시는 서체를 확인하지 못했어요', searchError.value || '글자를 읽지 못했어요. 직접 입력하거나 더 선명한 이미지로 다시 시도해 주세요.']
+  if (resumeSearch.value) return ['아직 검색 결과가 준비되지 않았어요', searchError.value]
   if (searchError.value) return ['검색할 수 없어요', searchError.value]
   return ['아직 표시할 후보가 없어요', '한글이 담긴 이미지를 올리면 바로 검색해요.']
 })
 
-async function requestSearch(url, form, signal) {
-  const response = await fetch(url, { method: 'POST', body: form, signal })
+async function requestJson(url, options) {
+  const response = await fetch(url, options)
   const body = await response.json().catch(() => null)
   if (!response.ok) {
     const error = new Error(typeof body?.detail === 'string' ? body.detail : '글꼴 검색에 실패했어요.')
@@ -68,20 +70,78 @@ async function requestSearch(url, form, signal) {
   return body
 }
 
-function requestFont({ file, glyph }, signal) {
+function requestSearch(url, form, signal) {
+  return requestJson(url, { method: 'POST', body: form, signal })
+}
+
+function waitToPoll(signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel)
+      resolve()
+    }, 1000)
+    function cancel() {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+async function requestJob(form, { key, jobs, multi = false, signal }) {
+  let jobId = jobs.get(key)
+  if (!jobId) {
+    const suffix = multi ? '/multi' : ''
+    try {
+      const accepted = await requestSearch('/api/search/jobs' + suffix, form, signal)
+      jobId = accepted.job_id
+      jobs.set(key, jobId)
+    } catch (error) {
+      if (error.status === 404) return requestSearch('/api/search' + suffix, form, signal)
+      throw error
+    }
+  }
+
+  const deadline = AbortSignal.timeout(120_000)
+  const pollSignal = AbortSignal.any([signal, deadline])
+  try {
+    while (true) {
+      const job = await requestJson('/api/search/jobs/' + encodeURIComponent(jobId), { signal: pollSignal })
+      if (job.status === 'succeeded') return job.result
+      if (job.status === 'failed') {
+        const error = new Error(job.error.message)
+        error.status = job.error.status_code
+        throw error
+      }
+      await waitToPoll(pollSignal)
+    }
+  } catch (error) {
+    if (deadline.aborted && !signal.aborted) {
+      const timeout = new Error('잠시 후 같은 검색의 상태를 다시 확인할 수 있어요.')
+      timeout.pollTimedOut = true
+      throw timeout
+    }
+    if (error.status === 404) error.status = 410
+    throw error
+  }
+}
+
+function requestFont(part, signal, jobs) {
+  const { file, glyph } = part
   const form = new FormData()
   form.append('image', file)
   if (glyph) form.append('glyph', glyph)
-  return requestSearch('/api/search', form, signal)
+  return requestJob(form, { key: part, jobs, signal })
 }
 
-function requestMultipleFonts(parts, signal) {
+function requestMultipleFonts(parts, signal, jobs) {
   const form = new FormData()
   for (const { file, glyph } of parts) {
     form.append('image', file)
     form.append('glyph', glyph)
   }
-  return requestSearch('/api/search/multi', form, signal)
+  return requestJob(form, { key: parts, jobs, signal, multi: true })
 }
 
 function combineCandidates(results) {
@@ -126,7 +186,7 @@ function shapeSimilarity({ similarity, distance }) {
   return `${(score * 100).toFixed(1)}%`
 }
 
-async function searchParts(parts, combined = false) {
+async function searchParts(parts, combined = false, jobs = new Map()) {
   resetSearch()
   const controller = new AbortController()
   activeSearch = controller
@@ -136,7 +196,7 @@ async function searchParts(parts, combined = false) {
     if (combined) {
       let batch
       try {
-        batch = await requestMultipleFonts(parts, controller.signal)
+        batch = await requestMultipleFonts(parts, controller.signal, jobs)
       } catch (error) {
         if (![404, 413].includes(error.status)) throw error
       }
@@ -158,7 +218,7 @@ async function searchParts(parts, combined = false) {
     let rejectedCrop
     for (const part of parts) {
       try {
-        results.push(await requestFont(part, controller.signal))
+        results.push(await requestFont(part, controller.signal, jobs))
       } catch (error) {
         if (!combined || error.status !== 422) throw error
         rejectedCrop = error
@@ -173,6 +233,7 @@ async function searchParts(parts, combined = false) {
     if (!candidates.value.length) failureReason.value = 'no_match'
   } catch (error) {
     if (activeSearch !== controller) return
+    if (error.pollTimedOut) resumeSearch.value = () => searchParts(parts, combined, jobs)
     searchError.value = error instanceof TypeError
       ? '검색 서버에 연결할 수 없어요. 잠시 후 다시 시도해 주세요.' : error.message
     if (error.status === 422) failureReason.value = 'unindexed'
@@ -198,6 +259,7 @@ function cancelRemoval() {
 function resetSearch() {
   activeSearch?.abort()
   activeSearch = null
+  resumeSearch.value = null
   scanning.value = false
   candidates.value = []
   searchError.value = ''
@@ -634,6 +696,9 @@ onBeforeUnmount(() => {
           <span class="result-icon" aria-hidden="true"><span class="icon icon-scan"></span><span>가</span></span>
           <p class="status-title">{{ resultStatus[0] }}</p>
           <p class="status-text">{{ resultStatus[1] }}</p>
+          <button v-if="resumeSearch" type="button" class="button button-quiet" @click="resumeSearch">
+            검색 상태 다시 확인
+          </button>
         </div>
 
         <ol v-else class="candidate-list" aria-label="검색한 글꼴 후보">

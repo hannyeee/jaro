@@ -2,6 +2,7 @@
 
 from base64 import b64encode
 from collections import defaultdict
+from contextlib import contextmanager
 import csv
 from io import BytesIO
 import os
@@ -38,7 +39,8 @@ def background_level(image: Image.Image) -> int:
     return int(median(pixel for edge in edges for pixel in image.crop(edge).tobytes()))
 
 
-def capture_feature(raw: bytes, *, feature_size: int = FEATURE_SIZE) -> list[float]:
+@contextmanager
+def open_search_image(raw):
     try:
         with Image.open(BytesIO(raw)) as image:
             if image.format not in {"PNG", "JPEG", "WEBP"}:
@@ -47,13 +49,18 @@ def capture_feature(raw: bytes, *, feature_size: int = FEATURE_SIZE) -> list[flo
                 raise CaptureError(413, "이미지는 2,500만 픽셀 이하여야 해요.")
             if getattr(image, "is_animated", False):
                 raise CaptureError(422, "정지 이미지 한 장을 선택해 주세요.")
-            rgba = ImageOps.exif_transpose(image).convert("RGBA")
+            yield image
     except Image.DecompressionBombError as error:
         raise CaptureError(413, "이미지는 2,500만 픽셀 이하여야 해요.") from error
     except UnidentifiedImageError as error:
         raise CaptureError(415, "PNG, JPG, WebP 이미지를 선택해 주세요.") from error
     except OSError as error:
         raise CaptureError(422, "이미지를 읽을 수 없어요.") from error
+
+
+def capture_feature(raw: bytes, *, feature_size: int = FEATURE_SIZE) -> list[float]:
+    with open_search_image(raw) as image:
+        rgba = ImageOps.exif_transpose(image).convert("RGBA")
 
     alpha = rgba.getchannel("A")
     if background_level(alpha) <= 8:
@@ -86,7 +93,7 @@ def search_fonts(feature: list[float], glyph: str, root: Path = DATA_ROOT):
     return search_font_matches(feature, glyph, root)[1]
 
 
-def read_local_rows(root, glyph):
+def read_local_rows(root, glyph, published_font_ids):
     initial = root / "index" / "initial"
     initial_files = sorted(initial.glob("*.parquet"))
     if not initial_files:
@@ -95,7 +102,10 @@ def read_local_rows(root, glyph):
     shards = initial_files + [
         file for path in paths[1:] for file in sorted(Path(path).glob("*.parquet"))
     ]
-    filters = [("feature_version", "=", FEATURE_VERSION)]
+    filters = [
+        ("feature_version", "=", FEATURE_VERSION),
+        ("font_id", "in", list(published_font_ids)),
+    ]
     if isinstance(glyph, list):
         filters.append(("glyph", "in", glyph))
     elif glyph is not None:
@@ -113,7 +123,7 @@ def search_data(root: Path, glyph: str | list[str] | None):
         sources = {row["sha256"]: row for row in csv.DictReader(file)}
     endpoint = os.environ.get("KINGSEJONG_SPARK_CONNECT")
     rows = (read_connect_rows(endpoint, glyph, FEATURE_VERSION, sources)
-            if endpoint else read_local_rows(root, glyph))
+            if endpoint else read_local_rows(root, glyph, sources))
     return sources, rows
 
 

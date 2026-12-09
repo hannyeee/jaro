@@ -20,7 +20,7 @@ python batch/build_index.py
 
 ## YARN에서 실행
 
-`master01`의 `test` 계정으로 `192.168.0.183`에 접속합니다. 마스터에서 수집했거나 복사한 `data/fonts/sources.csv`와 `data/fonts/collected/`를 준비합니다. 수집기의 CSV는 `collected/<SHA-256>/font.ttf`처럼 `data/fonts/` 기준의 상대 경로를 씁니다. HDFS에서도 `/jaro/fonts/` 아래에 동일한 상대 경로로 원본을 둡니다. [서버 구성과 배포 경로](./server-deployment.md#필요한-경로)
+`master01`의 `test` 계정으로 `192.168.0.191`에 접속합니다. 마스터에서 수집했거나 복사한 `data/fonts/sources.csv`와 `data/fonts/collected/`를 준비합니다. 수집기의 CSV는 `collected/<SHA-256>/font.ttf`처럼 `data/fonts/` 기준의 상대 경로를 씁니다. HDFS에서도 `/jaro/fonts/` 아래에 동일한 상대 경로로 원본을 둡니다. [서버 구성과 배포 경로](./server-deployment.md#경로와-실행-시점)
 
 아래 업로드 명령은 HDFS의 `collected/`에 처음 파일을 채울 때 사용합니다.
 
