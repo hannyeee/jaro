@@ -3,18 +3,22 @@
 set -eu
 
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-    echo "Usage: $0 MANIFEST [MAX_NEW_FILES]" >&2
+    echo "Usage: $0 MANIFEST [MAX_NEW_FILES|all]" >&2
     exit 2
 fi
 manifest=$1
 limit=${2:-25}
 case $limit in
+    all) set -- ;;
     ''|*[!0-9]*) echo 'MAX_NEW_FILES must be a positive number' >&2; exit 2 ;;
+    *)
+        if [ "$limit" -lt 1 ] || [ "$limit" -gt 100 ]; then
+            echo 'MAX_NEW_FILES must be between 1 and 100 per batch' >&2
+            exit 2
+        fi
+        set -- --limit "$limit"
+        ;;
 esac
-if [ "$limit" -lt 1 ] || [ "$limit" -gt 100 ]; then
-    echo 'MAX_NEW_FILES must be between 1 and 100 per batch' >&2
-    exit 2
-fi
 
 directory=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 staging=/srv/jaro/raw-staging
@@ -22,7 +26,11 @@ test -r "$manifest"
 test -w "$staging"
 # Keep room for the crawler's 64 MiB per font limit plus 2 GiB for the host.
 available=$(df -Pk "$staging" | awk 'NR==2 {print $4}')
-if [ "$available" -lt "$((2097152 + 65536 * limit))" ]; then
+reserve_files=$limit
+if [ "$limit" = all ]; then
+    reserve_files=1
+fi
+if [ "$available" -lt "$((2097152 + 65536 * reserve_files))" ]; then
     echo "Not enough Samba space for this batch of $limit fonts" >&2
     exit 1
 fi
@@ -56,4 +64,4 @@ with baseline.open("w", encoding="utf-8", newline="") as file:
     writer.writerows(rows.values())
 PY
 PYTHONUNBUFFERED=1 "$directory/.venv/bin/python" -B "$directory/collect.py" \
-    --output "$staging" download "$manifest" --baseline "$baseline" --limit "$limit" --refresh-approved
+    --output "$staging" download "$manifest" --baseline "$baseline" "$@" --refresh-approved

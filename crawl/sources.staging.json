@@ -238,5 +238,145 @@
     "download_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/OTF/Korean/SourceHanSansK-Heavy.otf",
     "license": "SIL Open Font License 1.1",
     "license_url": "https://raw.githubusercontent.com/adobe-fonts/source-han-sans/release/LICENSE.txt"
+  },
+  {
+    "family": "주아체",
+    "noonnu_name": "주아체",
+    "noonnu_url": "https://noonnu.cc/font_page/53",
+    "manufacturer": "우아한형제들",
+    "publisher_url": "https://fonts.google.com/specimen/Jua",
+    "download_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jua/Jua-Regular.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/jua/OFL.txt"
+  },
+  {
+    "family": "도현체",
+    "noonnu_name": "도현체",
+    "noonnu_url": "https://noonnu.cc/font_page/55",
+    "manufacturer": "우아한형제들",
+    "publisher_url": "https://fonts.google.com/specimen/Do+Hyeon",
+    "download_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dohyeon/DoHyeon-Regular.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/dohyeon/OFL.txt"
+  },
+  {
+    "family": "이롭게바탕체",
+    "noonnu_name": "이롭게바탕체",
+    "noonnu_url": "https://noonnu.cc/font_page/4",
+    "manufacturer": "이롭게",
+    "publisher_url": "https://github.com/iropke/font-iropke-batang",
+    "download_url": "https://raw.githubusercontent.com/iropke/font-iropke-batang/master/IropkeBatangM.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/iropke/font-iropke-batang/master/README.md"
+  },
+  {
+    "family": "나눔바른고딕",
+    "noonnu_name": "나눔바른고딕",
+    "noonnu_url": "https://noonnu.cc/font_page/36",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/fonts/search?f=nanum",
+    "download_url": "https://hangeul.naver.com/hangeul_static/webfont/zips/nanum-barun-gothic.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://help.naver.com/service/30016/contents/18088"
+  },
+  {
+    "family": "나눔스퀘어",
+    "noonnu_name": "나눔스퀘어",
+    "noonnu_url": "https://noonnu.cc/font_page/37",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/fonts/search?f=nanum",
+    "download_url": "https://hangeul.naver.com/hangeul_static/webfont/zips/nanum-square.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://help.naver.com/service/30016/contents/18088"
+  },
+  {
+    "family": "나눔스퀘어라운드",
+    "noonnu_name": "나눔스퀘어라운드",
+    "noonnu_url": "https://noonnu.cc/font_page/38",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/fonts/search?f=nanum",
+    "download_url": "https://hangeul.naver.com/hangeul_static/webfont/zips/nanum-square-round.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://help.naver.com/service/30016/contents/18088"
+  },
+  {
+    "family": "나눔고딕코딩",
+    "noonnu_name": "나눔고딕코딩",
+    "noonnu_url": "https://noonnu.cc/font_page/40",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/fonts/search?f=nanum",
+    "download_url": "https://hangeul.naver.com/hangeul_static/webfont/zips/nanum-gothic-coding.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://help.naver.com/service/30016/contents/18088"
+  },
+  {
+    "family": "나눔바른펜",
+    "noonnu_name": "나눔바른펜",
+    "noonnu_url": "https://noonnu.cc/font_page/42",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/fonts/search?f=nanum",
+    "download_url": "https://hangeul.naver.com/hangeul_static/webfont/zips/nanum-barun-pen.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://help.naver.com/service/30016/contents/18088"
+  },
+  {
+    "family": "나눔손글씨붓",
+    "noonnu_name": "나눔손글씨붓",
+    "noonnu_url": "https://noonnu.cc/font_page/43",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/fonts/search?f=nanum",
+    "download_url": "https://hangeul.naver.com/hangeul_static/webfont/zips/nanum-brush.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://help.naver.com/service/30016/contents/18088"
+  },
+  {
+    "family": "나눔손글씨펜",
+    "noonnu_name": "나눔손글씨펜",
+    "noonnu_url": "https://noonnu.cc/font_page/44",
+    "manufacturer": "네이버",
+    "publisher_url": "https://hangeul.naver.com/fonts/search?f=nanum",
+    "download_url": "https://hangeul.naver.com/hangeul_static/webfont/zips/nanum-pen.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://help.naver.com/service/30016/contents/18088"
+  },
+  {
+    "family": "연성체",
+    "noonnu_name": "연성체",
+    "noonnu_url": "https://noonnu.cc/font_page/54",
+    "manufacturer": "우아한형제들",
+    "publisher_url": "https://fonts.google.com/specimen/Yeon+Sung",
+    "download_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/yeonsung/YeonSung-Regular.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/yeonsung/OFL.txt"
+  },
+  {
+    "family": "기랑해랑체",
+    "noonnu_name": "기랑해랑체",
+    "noonnu_url": "https://noonnu.cc/font_page/56",
+    "manufacturer": "우아한형제들",
+    "publisher_url": "https://fonts.google.com/specimen/Kirang+Haerang",
+    "download_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/kiranghaerang/KirangHaerang-Regular.ttf",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/google/fonts/main/ofl/kiranghaerang/OFL.txt"
+  },
+  {
+    "family": "D2Coding",
+    "noonnu_name": "D2Coding",
+    "noonnu_url": "https://noonnu.cc/font_page/92",
+    "manufacturer": "네이버",
+    "publisher_url": "https://github.com/naver/d2-coding-font/releases/tag/VER1.4.0",
+    "download_url": "https://github.com/naver/d2-coding-font/releases/download/VER1.4.0/D2Coding-Ver1.4.0-20261003.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/naver/d2-coding-font/VER1.4.0/OFL.txt"
+  },
+  {
+    "family": "스포카 한 산스",
+    "noonnu_name": "스포카 한 산스",
+    "noonnu_url": "https://noonnu.cc/font_page/25",
+    "manufacturer": "스포카",
+    "publisher_url": "https://github.com/spoqa/spoqa-han-sans/releases/tag/v2.1.2",
+    "download_url": "https://github.com/spoqa/spoqa-han-sans/releases/download/v2.1.2/SpoqaHanSans_original.zip",
+    "license": "SIL Open Font License 1.1",
+    "license_url": "https://raw.githubusercontent.com/spoqa/spoqa-han-sans/main/LICENSE"
   }
 ]

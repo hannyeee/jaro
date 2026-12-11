@@ -10,6 +10,7 @@ from io import BytesIO, StringIO
 import json
 from pathlib import Path, PurePosixPath
 import re
+from shutil import disk_usage
 from stat import S_ISLNK
 from struct import error as StructError
 import sys
@@ -418,6 +419,12 @@ def collect(web: Web, sources, output: Path, limit: int, *, naver: bool = False,
                     if added >= limit:
                         pending_fonts = True
                         break
+                    if refresh_approved and limit == sys.maxsize:
+                        available = disk_usage(output).free
+                        if available < 2 * 1024**3 + MAX_FONT_BYTES:
+                            print("RAW staging has insufficient free space. Resume after freeing space.",
+                                  file=sys.stderr)
+                            return 1
                     if source.license_url not in license_cache:
                         terms = web.license_text(source.license_url)
                         if naver:
